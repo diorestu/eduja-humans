@@ -45,8 +45,15 @@ class CompanySettingUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'document_signer_name' => ['sometimes', 'nullable', 'string', 'max:150'],
+            'document_signer_position' => ['sometimes', 'nullable', 'string', 'max:150'],
+            'document_signature' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'document_stamp' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'remove_document_signature' => ['sometimes', 'boolean'],
+            'remove_document_stamp' => ['sometimes', 'boolean'],
             'name' => ['required', 'string', 'max:150'],
             'details' => ['nullable', 'string', 'max:3000'],
+            'approval_email_notifications_enabled' => ['sometimes', 'boolean'],
             'telegram_group_chat_id' => ['nullable', 'string', 'max:100'],
             'portal_kasbon_enabled' => ['required', 'boolean'],
             'employee_activation_otp_enabled' => ['required', 'boolean'],
@@ -68,7 +75,7 @@ class CompanySettingUpdateRequest extends FormRequest
             'attendance_locations.*.radius_meters' => ['required_with:attendance_locations', 'integer', 'min:10', 'max:100000'],
             'logo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'overtime_hour_divisor' => ['nullable', 'integer', 'min:1', 'max:300'],
-            'overtime_calculation_mode' => ['nullable', 'in:hourly,threshold_daily'],
+            'overtime_calculation_mode' => ['nullable', 'in:hourly,threshold_daily,minute_tiered'],
             'overtime_threshold_hours' => ['nullable', 'integer', 'min:1', 'max:24'],
             'active_working_days' => ['nullable', 'integer', 'min:1', 'max:31'],
             'working_days_type' => ['nullable', 'string', 'in:fixed,5_days,6_days,shift_count'],

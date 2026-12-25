@@ -1,4 +1,7 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition } from './../../../wayfinder'
+import notifications from './notifications'
+import reimbursements from './reimbursements'
+import quotaEarlyLeave from './quota-early-leave'
 import pushDevices from './push-devices'
 import webPushSubscriptions from './web-push-subscriptions'
 import attendances from './attendances'
@@ -7,7 +10,6 @@ import backupAttendance from './backup-attendance'
 import leaves from './leaves'
 import overtimes from './overtimes'
 import kasbons from './kasbons'
-import reimbursements from './reimbursements'
 import shiftChangeRequests from './shift-change-requests'
 import payrolls from './payrolls'
 import profile from './profile'
@@ -18,6 +20,7 @@ import reprimands from './reprimands'
 import approvals from './approvals'
 import performances from './performances'
 import clientVisits from './client-visits'
+import pushSubscriptions from './push-subscriptions'
 /**
 * @see \App\Http\Controllers\Api\Mobile\V1\PortalController::summary
 * @see app/Http/Controllers/Api/Mobile/V1/PortalController.php:32
@@ -100,7 +103,10 @@ summaryForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => 
 summary.form = summaryForm
 
 const api = {
+    notifications: Object.assign(notifications, notifications),
     summary: Object.assign(summary, summary),
+    reimbursements: Object.assign(reimbursements, reimbursements),
+    quotaEarlyLeave: Object.assign(quotaEarlyLeave, quotaEarlyLeave),
     pushDevices: Object.assign(pushDevices, pushDevices),
     webPushSubscriptions: Object.assign(webPushSubscriptions, webPushSubscriptions),
     attendances: Object.assign(attendances, attendances),
@@ -109,7 +115,6 @@ const api = {
     leaves: Object.assign(leaves, leaves),
     overtimes: Object.assign(overtimes, overtimes),
     kasbons: Object.assign(kasbons, kasbons),
-    reimbursements: Object.assign(reimbursements, reimbursements),
     shiftChangeRequests: Object.assign(shiftChangeRequests, shiftChangeRequests),
     payrolls: Object.assign(payrolls, payrolls),
     profile: Object.assign(profile, profile),
@@ -120,6 +125,7 @@ const api = {
     approvals: Object.assign(approvals, approvals),
     performances: Object.assign(performances, performances),
     clientVisits: Object.assign(clientVisits, clientVisits),
+    pushSubscriptions: Object.assign(pushSubscriptions, pushSubscriptions),
 }
 
 export default api

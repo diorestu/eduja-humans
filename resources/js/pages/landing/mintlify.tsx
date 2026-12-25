@@ -1,5 +1,12 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
+    CORPORATE_FEATURES,
+    PLUS_FEATURES,
+    PRICE_CORE,
+    PRICE_CORPORATE,
+    PRICE_PLUS,
+} from '@/config/plans';
+import {
     ArrowRight,
     CalendarClock,
     CheckCircle2,
@@ -78,8 +85,7 @@ const fmt = new Intl.NumberFormat('id-ID', {
     maximumFractionDigits: 0,
 });
 
-const PRICE_CORE = 2900;
-const PRICE_PLUS = 7500;
+
 const SEO_TITLE = 'Humi HRIS - Software HRIS Indonesia';
 const SEO_DESCRIPTION =
     'Humi adalah software HRIS Indonesia untuk mengelola data karyawan, absensi, cuti, lembur, payroll, approval, dan portal karyawan dalam satu platform.';
@@ -92,18 +98,12 @@ const coreFeaturesIncluded = [
     'Jadwal Kerja',
     'Cuti & Izin',
     'Lembur',
-    'Penggajian',
     'Notifikasi',
     'Survey',
     'Struktur Organisasi',
 ];
 
-const plusFeatures = [
-    ...coreFeaturesIncluded,
-    'Rekrutmen',
-    'Kasbon',
-    'Asset Management',
-];
+const plusFeatures = PLUS_FEATURES;
 
 const pricingPlans = [
     {
@@ -132,10 +132,20 @@ const pricingPlans = [
         price: fmt.format(PRICE_PLUS),
         period: '/karyawan/bulan',
         description:
-            'Paket lengkap untuk rekrutmen, kasbon, dan asset management.',
+            'Paket lengkap untuk penggajian, rekrutmen, kasbon, dan asset management.',
         cta: 'Pilih Plus',
         badge: 'REKOMENDASI',
         features: plusFeatures,
+    },
+    {
+        name: 'Corporate',
+        price: fmt.format(PRICE_CORPORATE),
+        period: '/karyawan/bulan',
+        description:
+            'Paket khusus dengan fitur yang lebih customized untuk kebutuhan perusahaan.',
+        cta: 'Pilih Corporate',
+        badge: 'CUSTOM',
+        features: CORPORATE_FEATURES,
     },
 ];
 
@@ -204,8 +214,8 @@ export default function MintlifyLanding({
                     <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-5">
                         <Link href="/" className="flex items-center gap-3">
                             <img
-                                src="/logo.svg"
-                                alt="Eduja Humans"
+                                src="/logo.png"
+                                alt="Humi"
                                 className="h-8 w-auto"
                             />
                         </Link>
@@ -386,11 +396,11 @@ export default function MintlifyLanding({
                                     penawaran yang sama.
                                 </p>
                             </div>
-                            <div className="mt-12 grid gap-4 lg:grid-cols-3">
+                            <div className="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                                 {pricingPlans.map((plan) => (
                                     <article
                                         key={plan.name}
-                                        className="flex h-full flex-col rounded-[16px] border border-[#f2f2f2] bg-white p-6 shadow-[0_2px_4px_rgba(0,0,0,0.03)]"
+                                        className="flex h-full flex-col rounded-[14px] border border-[#f2f2f2] bg-white p-4 shadow-[0_2px_4px_rgba(0,0,0,0.03)]"
                                     >
                                         <div className="h-7">
                                             {plan.badge ? (
@@ -467,11 +477,19 @@ export default function MintlifyLanding({
 
                 <footer className="border-t border-[#f2f2f2] bg-white">
                     <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-5 px-5 py-8 text-[13px] text-black/55 sm:flex-row">
-                        <img
-                            src="/logo.svg"
-                            alt="Eduja Humans"
-                            className="h-7 w-auto"
-                        />
+                        <div className="flex items-center gap-4">
+                            <img
+                                src="/logo.png"
+                                alt="Humi"
+                                className="h-7 w-auto"
+                            />
+                            <div className="h-4 w-px bg-black/15" aria-hidden="true" />
+                            <img
+                                src="/images/logo-pse.webp"
+                                alt="Penyelenggara Sistem Elektronik (PSE) Terdaftar di Kominfo"
+                                className="h-7 w-auto object-contain"
+                            />
+                        </div>
                         <p>
                             &copy; {new Date().getFullYear()} Humi. All rights
                             reserved.

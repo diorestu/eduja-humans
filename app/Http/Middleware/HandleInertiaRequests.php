@@ -69,10 +69,7 @@ class HandleInertiaRequests extends Middleware
                     return null;
                 }
 
-                $setting = CompanySetting::query()
-                    ->select('logo_path')
-                    ->where('user_id', $request->user()->accountOwnerId())
-                    ->first();
+                $setting = $this->companyPresentationSettings($request);
 
                 if (! $setting?->logo_path) {
                     return null;
@@ -82,6 +79,7 @@ class HandleInertiaRequests extends Middleware
             },
             'companyFeatures' => function () use ($request): array {
                 $defaults = [
+                    'business_travel_enabled' => false, 'medical_benefits_enabled' => false,
                     'show_sub_company_menu' => true,
                     'show_manpower_request_menu' => true,
                     'show_outsourcing_dashboard' => true,
@@ -91,16 +89,11 @@ class HandleInertiaRequests extends Middleware
                     return $defaults;
                 }
 
-                $setting = CompanySetting::query()
-                    ->select([
-                        'show_sub_company_menu',
-                        'show_manpower_request_menu',
-                        'show_outsourcing_dashboard',
-                    ])
-                    ->where('user_id', $request->user()->accountOwnerId())
-                    ->first();
+                $setting = $this->companyPresentationSettings($request);
 
                 return [
+                    'business_travel_enabled' => (bool) $setting?->business_travel_enabled,
+                    'medical_benefits_enabled' => (bool) $setting?->medical_benefits_enabled,
                     'show_sub_company_menu' => (bool) ($setting?->show_sub_company_menu ?? true),
                     'show_manpower_request_menu' => (bool) ($setting?->show_manpower_request_menu ?? true),
                     'show_outsourcing_dashboard' => (bool) ($setting?->show_outsourcing_dashboard ?? true),
@@ -183,5 +176,18 @@ class HandleInertiaRequests extends Middleware
                 ];
             },
         ];
+    }
+
+    private function companyPresentationSettings(Request $request): ?CompanySetting
+    {
+        $ownerId = $request->user()->accountOwnerId();
+        $key = 'hris.company_presentation.'.$ownerId;
+        if (! $request->attributes->has($key)) {
+            $request->attributes->set($key, CompanySetting::query()
+                ->select(['logo_path', 'show_sub_company_menu', 'show_manpower_request_menu', 'show_outsourcing_dashboard', 'business_travel_enabled', 'medical_benefits_enabled'])
+                ->where('user_id', $ownerId)->first());
+        }
+
+        return $request->attributes->get($key);
     }
 }

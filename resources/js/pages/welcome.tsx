@@ -1,4 +1,10 @@
 import { Link, usePage } from '@inertiajs/react';
+import {
+    CORPORATE_FEATURES,
+    PLUS_FEATURES,
+    PRICE_CORPORATE,
+    PRICE_PLUS,
+} from '@/config/plans';
 import type { LucideIcon } from 'lucide-react';
 import {
     ArrowRight,
@@ -76,7 +82,7 @@ type Faq = {
 };
 
 const PRICE_BASIC = 2900;
-const PRICE_PLUS = 7500;
+
 const WHATSAPP_CONTACT_URL =
     'https://wa.me/6285710999144?text=Halo%20Humi%2C%20saya%20ingin%20konsultasi%20tentang%20HRIS.';
 const SEO_TITLE = 'Humi HRIS - Software HRIS Indonesia';
@@ -207,18 +213,12 @@ const basicFeatures = [
     'Jadwal Kerja',
     'Cuti & Izin',
     'Lembur',
-    'Penggajian',
     'Notifikasi',
     'Survey',
     'Struktur Organisasi',
 ];
 
-const plusFeatures = [
-    ...basicFeatures,
-    'Rekrutmen',
-    'Kasbon',
-    'Asset Management',
-];
+const plusFeatures = PLUS_FEATURES;
 
 const pricingPlans: PricingPlanData[] = [
     {
@@ -233,27 +233,36 @@ const pricingPlans: PricingPlanData[] = [
             'Fitur operasional inti',
             'Portal karyawan',
         ],
-        lockedFeatures: ['Rekrutmen', 'Kasbon', 'Asset Management'],
+        lockedFeatures: ['Penggajian', 'Rekrutmen', 'Kasbon', 'Asset Management'],
     },
     {
         name: 'Basic',
         price: currency.format(PRICE_BASIC),
         period: '/karyawan/bulan',
         description:
-            'Untuk perusahaan yang ingin menjalankan administrasi dan payroll dalam satu sistem.',
+            'Untuk perusahaan yang ingin menjalankan administrasi dan operasional HR dalam satu sistem.',
         cta: 'Pilih Basic',
         features: basicFeatures,
-        lockedFeatures: ['Rekrutmen', 'Kasbon', 'Asset Management'],
+        lockedFeatures: ['Penggajian', 'Rekrutmen', 'Kasbon', 'Asset Management'],
     },
     {
         name: 'Plus',
         price: currency.format(PRICE_PLUS),
         period: '/karyawan/bulan',
         description:
-            'Untuk tim yang membutuhkan alur HR lengkap, dari rekrutmen sampai pengelolaan aset.',
+            'Untuk tim yang membutuhkan alur HR lengkap, dari penggajian, rekrutmen sampai pengelolaan aset.',
         cta: 'Pilih Plus',
         features: plusFeatures,
         recommended: true,
+    },
+    {
+        name: 'Corporate',
+        price: currency.format(PRICE_CORPORATE),
+        period: '/karyawan/bulan',
+        description:
+            'Paket khusus dengan fitur yang lebih customized untuk kebutuhan perusahaan.',
+        cta: 'Pilih Corporate',
+        features: CORPORATE_FEATURES,
     },
 ];
 
@@ -593,7 +602,7 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
             '@type': 'Organization',
             name: 'Humi',
             url: siteUrl,
-            logo: `${siteUrl}/logo.png`,
+            logo: `${siteUrl}/humi-wordmark.png`,
             contactPoint: {
                 '@type': 'ContactPoint',
                 contactType: 'sales',
@@ -803,7 +812,7 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
                                 </p>
                             </header>
 
-                            <div className="grid min-w-0 items-stretch gap-6 md:grid-cols-3">
+                            <div className="grid min-w-0 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
                                 {pricingPlans.map((plan) => (
                                     <PricingPlan
                                         key={plan.name}

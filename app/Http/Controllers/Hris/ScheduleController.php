@@ -12,12 +12,14 @@ use App\Models\EmployeeSchedule;
 use App\Models\PublicHoliday;
 use App\Models\ShiftChangeRequest;
 use App\Models\WorkShift;
+use App\Services\AutoOvertimeService;
 use App\Services\HolidayApiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -120,11 +122,21 @@ class ScheduleController extends Controller
             ->all();
 
         if (! empty($rows)) {
-            EmployeeSchedule::query()->upsert(
-                $rows,
-                ['employee_id', 'work_date'],
-                ['shift_code', 'start_time', 'end_time', 'is_day_off', 'is_wfa', 'notes', 'updated_at']
-            );
+            DB::transaction(function () use ($ownerId, $rows, $validated, $monthStart, $monthEnd): void {
+                EmployeeSchedule::query()->upsert(
+                    $rows,
+                    ['employee_id', 'work_date'],
+                    ['shift_code', 'start_time', 'end_time', 'is_day_off', 'is_wfa', 'notes', 'updated_at']
+                );
+
+                app(AutoOvertimeService::class)->syncForScheduleDates(
+                    $ownerId,
+                    [(int) $validated['employee_id']],
+                    $monthStart->toDateString(),
+                    $monthEnd->toDateString(),
+                );
+                app(\App\Services\EmployeeInAppNotificationService::class)->schedulesCreated($ownerId, $rows);
+            });
         }
 
         return back();
@@ -138,7 +150,9 @@ class ScheduleController extends Controller
         $validated = $request->validated();
         $ownerId = $request->user()->accountOwnerId();
         $templates = $this->shiftTemplates($ownerId);
-        $pattern = array_values($validated['pattern']);
+        $patternMode = $validated['pattern_mode'] ?? 'sequence';
+        $pattern = array_values($validated['pattern'] ?? []);
+        $weeklyPattern = $validated['weekly_pattern'] ?? [];
         $employeeIds = $this->rosterEmployeeIds($validated, $ownerId);
 
         if (empty($employeeIds)) {
@@ -155,7 +169,9 @@ class ScheduleController extends Controller
             $index = 0;
 
             while ($cursor->lte($end)) {
-                $shiftCode = $pattern[$index % count($pattern)];
+                $shiftCode = $patternMode === 'weekly'
+                    ? (string) ($weeklyPattern[(string) $cursor->dayOfWeekIso] ?? 'OFF')
+                    : (string) $pattern[$index % count($pattern)];
                 $template = $templates[$shiftCode] ?? ($templates['OFF'] ?? [
                     'start_time' => null,
                     'end_time' => null,
@@ -183,13 +199,23 @@ class ScheduleController extends Controller
         }
 
         if (! empty($rows)) {
-            foreach (array_chunk($rows, 500) as $chunk) {
-                EmployeeSchedule::query()->upsert(
-                    $chunk,
-                    ['employee_id', 'work_date'],
-                    ['user_id', 'shift_code', 'start_time', 'end_time', 'is_day_off', 'is_wfa', 'notes', 'updated_at']
+            DB::transaction(function () use ($ownerId, $rows, $employeeIds, $start, $end): void {
+                foreach (array_chunk($rows, 500) as $chunk) {
+                    EmployeeSchedule::query()->upsert(
+                        $chunk,
+                        ['employee_id', 'work_date'],
+                        ['user_id', 'shift_code', 'start_time', 'end_time', 'is_day_off', 'is_wfa', 'notes', 'updated_at']
+                    );
+                }
+
+                app(AutoOvertimeService::class)->syncForScheduleDates(
+                    $ownerId,
+                    $employeeIds,
+                    $start->toDateString(),
+                    $end->toDateString(),
                 );
-            }
+                app(\App\Services\EmployeeInAppNotificationService::class)->schedulesCreated($ownerId, $rows);
+            });
         }
 
         return back()->with('success', 'Jadwal roster berhasil diterapkan.');
@@ -293,6 +319,18 @@ class ScheduleController extends Controller
             'is_wfa' => $isWfa,
             'late_tolerance_minutes' => $validated['late_tolerance_minutes'] ?? 15,
         ]);
+
+        EmployeeSchedule::query()
+            ->where('user_id', $ownerId)
+            ->where('shift_code', $workShift->code)
+            ->update([
+                'start_time' => $workShift->start_time,
+                'end_time' => $workShift->end_time,
+                'is_day_off' => false,
+                'is_wfa' => $isWfa,
+            ]);
+
+        app(AutoOvertimeService::class)->syncForShift($workShift, $ownerId);
 
         return back()->with('success', 'Data shift berhasil diperbarui.');
     }
@@ -399,11 +437,14 @@ class ScheduleController extends Controller
                 ->values();
 
             if ($scheduleRows->isNotEmpty()) {
-                EmployeeSchedule::query()->upsert(
-                    $scheduleRows->all(),
-                    ['employee_id', 'work_date'],
-                    ['shift_code', 'start_time', 'end_time', 'is_day_off', 'notes', 'updated_at'],
-                );
+                DB::transaction(function () use ($ownerId, $scheduleRows): void {
+                    EmployeeSchedule::query()->upsert(
+                        $scheduleRows->all(),
+                        ['employee_id', 'work_date'],
+                        ['shift_code', 'start_time', 'end_time', 'is_day_off', 'notes', 'updated_at'],
+                    );
+                    app(\App\Services\EmployeeInAppNotificationService::class)->schedulesCreated($ownerId, $scheduleRows->all());
+                });
                 $scheduleCount = $scheduleRows->count();
             }
 
@@ -497,6 +538,7 @@ class ScheduleController extends Controller
             'date' => ['required', 'date'],
             'name' => ['required', 'string', 'max:255'],
             'holiday_type' => ['required', 'string', 'in:national,joint_leave,company,other'],
+            'religion' => ['nullable', 'string', Rule::in(['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu', 'Lainnya'])],
             'apply_to_schedule' => ['nullable', 'boolean'],
         ]);
 
@@ -508,6 +550,7 @@ class ScheduleController extends Controller
             ],
             [
                 'holiday_type' => $validated['holiday_type'],
+                'religion' => ! empty($validated['religion']) ? $validated['religion'] : null,
                 'is_national_holiday' => $validated['holiday_type'] === 'national',
             ]
         );
@@ -517,6 +560,10 @@ class ScheduleController extends Controller
             $employeeIds = Employee::query()
                 ->where('user_id', $ownerId)
                 ->active()
+                ->when(
+                    ! empty($holiday->religion),
+                    fn ($query) => $query->whereRaw('LOWER(religion) = ?', [mb_strtolower((string) $holiday->religion)]),
+                )
                 ->pluck('id');
 
             $offShift = WorkShift::query()->firstOrCreate(
@@ -548,11 +595,14 @@ class ScheduleController extends Controller
             ])->all();
 
             if (! empty($scheduleRows)) {
-                EmployeeSchedule::query()->upsert(
-                    $scheduleRows,
-                    ['employee_id', 'work_date'],
-                    ['user_id', 'shift_code', 'start_time', 'end_time', 'is_day_off', 'notes', 'updated_at']
-                );
+                DB::transaction(function () use ($ownerId, $scheduleRows): void {
+                    EmployeeSchedule::query()->upsert(
+                        $scheduleRows,
+                        ['employee_id', 'work_date'],
+                        ['user_id', 'shift_code', 'start_time', 'end_time', 'is_day_off', 'notes', 'updated_at']
+                    );
+                    app(\App\Services\EmployeeInAppNotificationService::class)->schedulesCreated($ownerId, $scheduleRows);
+                });
                 $appliedCount = count($scheduleRows);
             }
         }
@@ -563,6 +613,22 @@ class ScheduleController extends Controller
         }
 
         return back()->with('success', $message);
+    }
+
+    public function updateHoliday(Request $request, PublicHoliday $publicHoliday): RedirectResponse
+    {
+        $ownerId = $request->user()->accountOwnerId();
+        abort_unless((int) $publicHoliday->user_id === $ownerId, 404);
+
+        $validated = $request->validate([
+            'religion' => ['nullable', 'string', Rule::in(['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu', 'Lainnya'])],
+        ]);
+
+        $publicHoliday->update([
+            'religion' => ! empty($validated['religion']) ? $validated['religion'] : null,
+        ]);
+
+        return back()->with('success', 'Tag agama hari libur berhasil diperbarui.');
     }
 
     /**
@@ -604,12 +670,15 @@ class ScheduleController extends Controller
         while ($cursor->lte($end)) {
             $date = $cursor->toDateString();
             $saved = $existing->get($date);
+            $shiftCode = $saved?->shift_code ?? 'OFF';
+            $shiftName = (string) ($shiftTemplates[$shiftCode]['name'] ?? $shiftCode);
 
             $days[] = [
                 'date' => $date,
                 'id' => $saved?->id,
                 'label' => $cursor->translatedFormat('d M (D)'),
-                'shift_code' => $saved?->shift_code ?? 'OFF',
+                'shift_code' => $shiftCode,
+                'shift_name' => $shiftName,
                 'start_time' => $this->normalizeTime($saved?->start_time),
                 'end_time' => $this->normalizeTime($saved?->end_time),
                 'is_day_off' => $saved?->is_day_off ?? true,
@@ -626,7 +695,7 @@ class ScheduleController extends Controller
     /**
      * Build horizontal monthly matrix for all active employees.
      *
-     * @param \Illuminate\Support\Collection<int, Employee> $employees
+     * @param  \Illuminate\Support\Collection<int, Employee>  $employees
      * @return array{days: array<int, array<string, mixed>>, rows: array<int, array<string, mixed>>}
      */
     private function buildMonthlyMatrix(string $month, $employees, int $ownerId): array
@@ -666,6 +735,14 @@ class ScheduleController extends Controller
 
         $employeeIds = $employees->pluck('id')->all();
 
+        $shiftNamesByCode = WorkShift::query()
+            ->where('user_id', $ownerId)
+            ->get(['code', 'name'])
+            ->mapWithKeys(fn (WorkShift $shift): array => [
+                $shift->code => ($shift->name ?: $shift->code),
+            ])
+            ->all();
+
         $schedules = EmployeeSchedule::query()
             ->where('user_id', $ownerId)
             ->whereIn('employee_id', $employeeIds)
@@ -692,6 +769,7 @@ class ScheduleController extends Controller
                     $scheduleMap[$dateStr] = [
                         'id' => $sched->id,
                         'shift_code' => $sched->shift_code,
+                        'shift_name' => (string) ($shiftNamesByCode[$sched->shift_code] ?? $sched->shift_code),
                         'start_time' => $this->normalizeTime($sched->start_time),
                         'end_time' => $this->normalizeTime($sched->end_time),
                         'is_day_off' => $isOff,
@@ -708,6 +786,7 @@ class ScheduleController extends Controller
                     $scheduleMap[$dateStr] = [
                         'id' => null,
                         'shift_code' => 'OFF',
+                        'shift_name' => (string) ($shiftNamesByCode['OFF'] ?? 'OFF'),
                         'start_time' => null,
                         'end_time' => null,
                         'is_day_off' => true,
@@ -736,6 +815,138 @@ class ScheduleController extends Controller
     }
 
     /**
+     * Download Excel export of monthly employee schedules.
+     */
+    public function export(Request $request): StreamedResponse
+    {
+        $ownerId = $request->user()->accountOwnerId();
+        $month = (string) $request->query('month', now()->format('Y-m'));
+        if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $month = now()->format('Y-m');
+        }
+
+        $start = Carbon::createFromFormat('Y-m-d', $month.'-01')->startOfMonth();
+        $end = $start->copy()->endOfMonth();
+        $daysInMonth = $end->day;
+
+        $companySetting = \App\Models\CompanySetting::query()->where('user_id', $ownerId)->first();
+        $internalCompanyName = ($companySetting?->name ?: 'Internal').' (Internal)';
+
+        $employees = $this->sortedActiveEmployees($ownerId);
+        $shifts = WorkShift::query()
+            ->where('user_id', $ownerId)
+            ->orderBy('code')
+            ->get();
+        $shiftNamesByCode = $shifts
+            ->mapWithKeys(fn (WorkShift $shift): array => [$shift->code => ($shift->name ?: $shift->code)])
+            ->all();
+
+        $schedulesByEmployee = EmployeeSchedule::query()
+            ->where('user_id', $ownerId)
+            ->whereIn('employee_id', $employees->pluck('id')->all())
+            ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
+            ->get(['employee_id', 'work_date', 'shift_code', 'is_day_off'])
+            ->groupBy('employee_id');
+
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Jadwal '.$month);
+
+        $sheet->setCellValue('A1', 'Jadwal Kerja');
+        $sheet->setCellValue('B1', $companySetting?->name ?: 'Perusahaan');
+        $sheet->setCellValue('C1', 'Bulan');
+        $sheet->setCellValueExplicit('D1', $month, DataType::TYPE_STRING);
+        $sheet->getStyle('A1:D1')->getFont()->setBold(true);
+
+        $sheet->setCellValue('A2', 'ID');
+        $sheet->setCellValue('B2', 'Nama');
+        $sheet->setCellValue('C2', 'Perusahaan');
+
+        $col = 4;
+        for ($day = 1; $day <= $daysInMonth; $day++) {
+            $sheet->setCellValue([$col, 2], $day);
+            $col++;
+        }
+
+        $workColIndex = 4 + $daysInMonth;
+        $offColIndex = 5 + $daysInMonth;
+        $sheet->setCellValue([$workColIndex, 2], 'Kerja');
+        $sheet->setCellValue([$offColIndex, 2], 'OFF');
+
+        $lastColLetter = Coordinate::stringFromColumnIndex($offColIndex);
+        $headerRange = 'A2:'.$lastColLetter.'2';
+        $sheet->getStyle($headerRange)->getFont()->setBold(true);
+        $sheet->getStyle($headerRange)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle($headerRange)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFE2EFDA');
+
+        $row = 3;
+        foreach ($employees as $employee) {
+            $companyName = $employee->sub_company_id && $employee->subCompany
+                ? $employee->subCompany->name
+                : $internalCompanyName;
+
+            $empSchedules = $schedulesByEmployee->get($employee->id, collect())->keyBy(
+                fn ($item): string => Carbon::parse($item->work_date)->toDateString()
+            );
+
+            $sheet->setCellValue([1, $row], $employee->employee_code);
+            $sheet->setCellValue([2, $row], $employee->full_name);
+            $sheet->setCellValue([3, $row], $companyName);
+
+            $totalWork = 0;
+            $totalOff = 0;
+
+            for ($day = 1; $day <= $daysInMonth; $day++) {
+                $dateStr = $start->copy()->addDays($day - 1)->toDateString();
+                $sched = $empSchedules->get($dateStr);
+                $shiftCode = $sched ? (string) $sched->shift_code : 'OFF';
+                $shiftName = (string) ($shiftNamesByCode[$shiftCode] ?? $shiftCode);
+                $isOff = $sched ? ((bool) $sched->is_day_off || $shiftCode === 'OFF') : true;
+
+                $cellCoord = Coordinate::stringFromColumnIndex(3 + $day).$row;
+                $sheet->setCellValueExplicit($cellCoord, $shiftName, DataType::TYPE_STRING);
+
+                if ($isOff) {
+                    $totalOff++;
+                    $sheet->getStyle($cellCoord)->getFont()->getColor()->setARGB('FF7F7F7F');
+                } else {
+                    $totalWork++;
+                }
+            }
+
+            $sheet->setCellValue([$workColIndex, $row], $totalWork);
+            $sheet->setCellValue([$offColIndex, $row], $totalOff);
+            $row++;
+        }
+
+        $lastDataRow = max(2, $row - 1);
+        $dataRange = 'A2:'.$lastColLetter.$lastDataRow;
+        $sheet->getStyle($dataRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB('FFD9D9D9');
+        $sheet->getStyle($dataRange)->getBorders()->getOutline()->setBorderStyle(Border::BORDER_MEDIUM)->getColor()->setARGB('FF808080');
+        $sheet->getStyle('A2:A'.$lastDataRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle('D2:'.$lastColLetter.$lastDataRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+
+        $this->appendShiftLegendSection($sheet, $shifts, $lastDataRow + 3);
+
+        $sheet->getColumnDimension('A')->setWidth(14);
+        $sheet->getColumnDimension('B')->setWidth(28);
+        $sheet->getColumnDimension('C')->setWidth(24);
+        for ($colIdx = 4; $colIdx <= $offColIndex; $colIdx++) {
+            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($colIdx))->setWidth(14);
+        }
+
+        $writer = new Xlsx($spreadsheet);
+        $fileName = 'Jadwal_Kerja_'.$month.'.xlsx';
+
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, $fileName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$fileName.'"',
+        ]);
+    }
+
+    /**
      * Download Excel template for importing schedules.
      */
     public function importTemplate(Request $request): StreamedResponse
@@ -750,43 +961,19 @@ class ScheduleController extends Controller
         $daysInMonth = $end->day;
 
         $companySetting = \App\Models\CompanySetting::query()->where('user_id', $ownerId)->first();
-        $internalCompanyName = ($companySetting?->name ?: 'Internal') . ' (Internal)';
+        $internalCompanyName = ($companySetting?->name ?: 'Internal').' (Internal)';
 
-        $employees = Employee::query()
-            ->with('subCompany:id,name,code')
-            ->where('user_id', $ownerId)
-            ->active()
-            ->get()
-            ->sort(function (Employee $a, Employee $b): int {
-                // Internal first
-                $aIsInternal = empty($a->sub_company_id);
-                $bIsInternal = empty($b->sub_company_id);
-
-                if ($aIsInternal !== $bIsInternal) {
-                    return $aIsInternal ? -1 : 1;
-                }
-
-                // If both are sub-companies, sort alphabetically by sub-company name
-                if (! $aIsInternal && ! $bIsInternal) {
-                    $aComp = strtolower(trim((string) ($a->subCompany?->name ?? '')));
-                    $bComp = strtolower(trim((string) ($b->subCompany?->name ?? '')));
-                    $cmp = strcmp($aComp, $bComp);
-                    if ($cmp !== 0) {
-                        return $cmp;
-                    }
-                }
-
-                // Then sort by employee ID ascending
-                return $a->id <=> $b->id;
-            })
-            ->values();
+        $employees = $this->sortedActiveEmployees($ownerId);
 
         $shifts = WorkShift::query()
             ->where('user_id', $ownerId)
             ->orderBy('code')
             ->get();
+        $shiftNamesByCode = $shifts
+            ->mapWithKeys(fn (WorkShift $shift): array => [$shift->code => ($shift->name ?: $shift->code)])
+            ->all();
 
-        $spreadsheet = new Spreadsheet();
+        $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Template Jadwal');
 
@@ -816,7 +1003,9 @@ class ScheduleController extends Controller
         $sheet->getStyle($headerRange)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         $sheet->getStyle($headerRange)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFE2EFDA');
 
-        $sampleShiftCode = $shifts->firstWhere('is_day_off', false)?->code ?? '0817';
+        $firstWorkingShift = $shifts->firstWhere('is_day_off', false);
+        $sampleShiftName = ($firstWorkingShift?->name ?: $firstWorkingShift?->code) ?? '0817';
+        $offShiftName = ($shifts->firstWhere('code', 'OFF')?->name ?: 'OFF');
 
         // Row 3: Example / Sample Row
         $sheet->setCellValue('A3', 'CONTOH');
@@ -824,8 +1013,8 @@ class ScheduleController extends Controller
         $sheet->setCellValue('C3', $internalCompanyName);
         for ($day = 1; $day <= $daysInMonth; $day++) {
             $dayOfWeek = $start->copy()->addDays($day - 1)->dayOfWeek;
-            $code = in_array($dayOfWeek, [0, 6], true) ? 'OFF' : $sampleShiftCode;
-            $sheet->setCellValue([3 + $day, 3], $code);
+            $label = in_array($dayOfWeek, [0, 6], true) ? $offShiftName : $sampleShiftName;
+            $sheet->setCellValue([3 + $day, 3], $label);
         }
 
         $sheet->getStyle('A3:'.$lastColLetter.'3')->getFont()->setItalic(true)->getColor()->setARGB('FF7F7F7F');
@@ -857,14 +1046,72 @@ class ScheduleController extends Controller
         $sheet->getStyle('D2:'.$lastColLetter.$lastDataRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
         // Table Keterangan Kode Jam Kerja
-        $legendStartRow = $lastDataRow + 3;
+        $this->appendShiftLegendSection($sheet, $shifts, $lastDataRow + 3);
 
-        $sheet->setCellValue('A'.$legendStartRow, '=== TABEL KETERANGAN KODE JAM KERJA (HANYA REFERENSI - JANGAN UBAH TEKS INI) ===');
+        // Column widths
+        $sheet->getColumnDimension('A')->setWidth(10);
+        $sheet->getColumnDimension('B')->setWidth(28);
+        $sheet->getColumnDimension('C')->setWidth(24);
+        for ($colIdx = 4; $colIdx <= $lastColIndex; $colIdx++) {
+            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($colIdx))->setWidth(14);
+        }
+
+        $writer = new Xlsx($spreadsheet);
+        $fileName = 'Template_Jadwal_'.$month.'.xlsx';
+
+        return response()->streamDownload(function () use ($writer) {
+            $writer->save('php://output');
+        }, $fileName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$fileName.'"',
+        ]);
+    }
+
+    /**
+     * Fetch active employees ordered with internal employees first, then sub-companies alphabetically.
+     *
+     * @return Collection<int, Employee>
+     */
+    private function sortedActiveEmployees(int $ownerId): Collection
+    {
+        return Employee::query()
+            ->with('subCompany:id,name,code')
+            ->where('user_id', $ownerId)
+            ->active()
+            ->get()
+            ->sort(function (Employee $a, Employee $b): int {
+                $aIsInternal = empty($a->sub_company_id);
+                $bIsInternal = empty($b->sub_company_id);
+
+                if ($aIsInternal !== $bIsInternal) {
+                    return $aIsInternal ? -1 : 1;
+                }
+
+                if (! $aIsInternal && ! $bIsInternal) {
+                    $aComp = strtolower(trim((string) ($a->subCompany?->name ?? '')));
+                    $bComp = strtolower(trim((string) ($b->subCompany?->name ?? '')));
+                    $cmp = strcmp($aComp, $bComp);
+                    if ($cmp !== 0) {
+                        return $cmp;
+                    }
+                }
+
+                return $a->id <=> $b->id;
+            })
+            ->values();
+    }
+
+    /**
+     * Append reference shift code legend table below the schedule grid.
+     */
+    private function appendShiftLegendSection(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet, Collection $shifts, int $legendStartRow): void
+    {
+        $sheet->setCellValue('A'.$legendStartRow, '=== TABEL KETERANGAN NAMA & JAM KERJA SHIFT (HANYA REFERENSI - JANGAN UBAH TEKS INI) ===');
         $sheet->getStyle('A'.$legendStartRow)->getFont()->setBold(true)->getColor()->setARGB('FF1F4E78');
 
         $legendHeaderRow = $legendStartRow + 1;
-        $sheet->setCellValue('A'.$legendHeaderRow, 'Kode Shift');
-        $sheet->setCellValue('B'.$legendHeaderRow, 'Nama Shift');
+        $sheet->setCellValue('A'.$legendHeaderRow, 'Nama Shift');
+        $sheet->setCellValue('B'.$legendHeaderRow, 'Kode Shift');
         $sheet->setCellValue('C'.$legendHeaderRow, 'Jam Masuk');
         $sheet->setCellValue('D'.$legendHeaderRow, 'Jam Pulang');
         $sheet->setCellValue('E'.$legendHeaderRow, 'Tipe');
@@ -876,8 +1123,8 @@ class ScheduleController extends Controller
 
         $lRow = $legendHeaderRow + 1;
         foreach ($shifts as $shift) {
-            $sheet->setCellValue('A'.$lRow, $shift->code);
-            $sheet->setCellValue('B'.$lRow, $shift->name);
+            $sheet->setCellValue('A'.$lRow, $shift->name ?: $shift->code);
+            $sheet->setCellValue('B'.$lRow, $shift->code);
             $sheet->setCellValue('C'.$lRow, $shift->start_time ? Carbon::parse($shift->start_time)->format('H:i') : '-');
             $sheet->setCellValue('D'.$lRow, $shift->end_time ? Carbon::parse($shift->end_time)->format('H:i') : '-');
             $sheet->setCellValue('E'.$lRow, $shift->is_day_off ? 'Day Off (Libur)' : 'Hari Kerja');
@@ -890,24 +1137,6 @@ class ScheduleController extends Controller
         $legendLastRow = max($legendHeaderRow + 1, $lRow - 1);
         $legendRange = 'A'.$legendHeaderRow.':E'.$legendLastRow;
         $sheet->getStyle($legendRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB('FFD9D9D9');
-
-        // Column widths
-        $sheet->getColumnDimension('A')->setWidth(10);
-        $sheet->getColumnDimension('B')->setWidth(28);
-        $sheet->getColumnDimension('C')->setWidth(24);
-        for ($colIdx = 4; $colIdx <= $lastColIndex; $colIdx++) {
-            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($colIdx))->setWidth(6);
-        }
-
-        $writer = new Xlsx($spreadsheet);
-        $fileName = 'Template_Jadwal_'.$month.'.xlsx';
-
-        return response()->streamDownload(function () use ($writer) {
-            $writer->save('php://output');
-        }, $fileName, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="'.$fileName.'"',
-        ]);
     }
 
     /**
@@ -936,18 +1165,34 @@ class ScheduleController extends Controller
             $codeLower = strtolower(trim((string) $shift->code));
             $nameLower = strtolower(trim((string) $shift->name));
 
-            $shiftByCode[$codeLower] = $data;
-            $shiftByName[$nameLower] = $data;
+            if ($codeLower !== '') {
+                $shiftByCode[$codeLower] = $data;
 
-            // Handle numeric shift codes with leading zero stripped by spreadsheet (e.g. "0817" -> "817", "0008" -> "8")
-            $unpadded = ltrim($codeLower, '0');
-            if ($unpadded !== '' && $unpadded !== $codeLower) {
-                $shiftByCode[$unpadded] = $data;
+                // Handle numeric shift codes with leading zero stripped by spreadsheet (e.g. "0817" -> "817", "0008" -> "8")
+                $unpadded = ltrim($codeLower, '0');
+                if ($unpadded !== '' && $unpadded !== $codeLower) {
+                    $shiftByCode[$unpadded] = $data;
+                }
+
+                // Also map 4-digit zero padded (e.g. if code was "817" and user typed "0817")
+                if (is_numeric($codeLower) && strlen($codeLower) < 4) {
+                    $shiftByCode[str_pad($codeLower, 4, '0', STR_PAD_LEFT)] = $data;
+                }
             }
 
-            // Also map 4-digit zero padded (e.g. if code was "817" and user typed "0817")
-            if (is_numeric($codeLower) && strlen($codeLower) < 4) {
-                $shiftByCode[str_pad($codeLower, 4, '0', STR_PAD_LEFT)] = $data;
+            if ($nameLower !== '') {
+                $shiftByName[$nameLower] = $data;
+
+                if (is_numeric($nameLower)) {
+                    $unpaddedName = ltrim($nameLower, '0');
+                    if ($unpaddedName !== '' && $unpaddedName !== $nameLower) {
+                        $shiftByName[$unpaddedName] = $data;
+                    }
+
+                    if (strlen($nameLower) < 4) {
+                        $shiftByName[str_pad($nameLower, 4, '0', STR_PAD_LEFT)] = $data;
+                    }
+                }
             }
         }
 
@@ -968,7 +1213,7 @@ class ScheduleController extends Controller
         }
 
         $file = $request->file('file');
-        $spreadsheet = IOFactory::load($file->getPathname());
+        $spreadsheet = \App\Support\SafeSpreadsheetLoader::load($file->getPathname());
         $sheet = $spreadsheet->getActiveSheet();
 
         $month = $this->parseImportMonth($sheet, $request->input('month'));
@@ -1034,7 +1279,7 @@ class ScheduleController extends Controller
             $nameStr = strtolower(trim((string) $rawName));
 
             // Stop if reached legend table at bottom
-            if (str_starts_with($idStr, '===') || str_contains($idStr, 'TABEL KETERANGAN') || strtolower($idStr) === 'kode shift') {
+            if (str_starts_with($idStr, '===') || str_contains($idStr, 'TABEL KETERANGAN') || in_array(strtolower($idStr), ['kode shift', 'nama shift'], true)) {
                 break;
             }
 
@@ -1070,6 +1315,7 @@ class ScheduleController extends Controller
                 if ($hasAnyData) {
                     $errors[] = "Baris {$row}: Karyawan '{$rawId}' - '{$rawName}' tidak ditemukan.";
                 }
+
                 continue;
             }
 
@@ -1088,19 +1334,22 @@ class ScheduleController extends Controller
                 $shiftInputStr = strtolower(trim((string) $shiftInput));
                 $template = null;
 
-                if (isset($shiftByCode[$shiftInputStr])) {
-                    $template = $shiftByCode[$shiftInputStr];
-                } elseif (isset($shiftByName[$shiftInputStr])) {
+                if (isset($shiftByName[$shiftInputStr])) {
                     $template = $shiftByName[$shiftInputStr];
+                } elseif (isset($shiftByCode[$shiftInputStr])) {
+                    $template = $shiftByCode[$shiftInputStr];
                 } elseif (is_numeric($shiftInputStr)) {
                     $padded = str_pad($shiftInputStr, 4, '0', STR_PAD_LEFT);
-                    if (isset($shiftByCode[$padded])) {
+                    if (isset($shiftByName[$padded])) {
+                        $template = $shiftByName[$padded];
+                    } elseif (isset($shiftByCode[$padded])) {
                         $template = $shiftByCode[$padded];
                     }
                 }
 
                 if (! $template) {
-                    $errors[] = "Baris {$row}, Tanggal {$day}: Kode shift '{$shiftInput}' tidak valid.";
+                    $errors[] = "Baris {$row}, Tanggal {$day}: Nama atau kode shift '{$shiftInput}' tidak valid.";
+
                     continue;
                 }
 
@@ -1121,20 +1370,30 @@ class ScheduleController extends Controller
         }
 
         if (! empty($errors)) {
-            return back()->withErrors(['file' => implode(' ', array_slice($errors, 0, 5)) . (count($errors) > 5 ? ' ...dan ' . (count($errors) - 5) . ' kesalahan lainnya.' : '')]);
+            return back()->withErrors(['file' => implode(' ', array_slice($errors, 0, 5)).(count($errors) > 5 ? ' ...dan '.(count($errors) - 5).' kesalahan lainnya.' : '')]);
         }
 
         if (empty($rows)) {
-            return back()->withErrors(['file' => 'Tidak ada data jadwal yang berhasil diimpor. Pastikan baris karyawan dan kode shift sudah terisi.']);
+            return back()->withErrors(['file' => 'Tidak ada data jadwal yang berhasil diimpor. Pastikan baris karyawan dan nama atau kode shift sudah terisi.']);
         }
 
-        foreach (array_chunk($rows, 500) as $chunk) {
-            EmployeeSchedule::query()->upsert(
-                $chunk,
-                ['employee_id', 'work_date'],
-                ['shift_code', 'start_time', 'end_time', 'is_day_off', 'is_wfa', 'notes', 'updated_at']
+        DB::transaction(function () use ($ownerId, $rows, $start): void {
+            foreach (array_chunk($rows, 500) as $chunk) {
+                EmployeeSchedule::query()->upsert(
+                    $chunk,
+                    ['employee_id', 'work_date'],
+                    ['shift_code', 'start_time', 'end_time', 'is_day_off', 'is_wfa', 'notes', 'updated_at']
+                );
+            }
+
+            app(AutoOvertimeService::class)->syncForScheduleDates(
+                $ownerId,
+                array_values(array_unique(array_map('intval', array_column($rows, 'employee_id')))),
+                $start->toDateString(),
+                $start->copy()->endOfMonth()->toDateString(),
             );
-        }
+            app(\App\Services\EmployeeInAppNotificationService::class)->schedulesCreated($ownerId, $rows);
+        });
 
         return back()->with('success', sprintf('Berhasil mengimpor %d jadwal karyawan untuk bulan %s.', count($rows), $month));
     }
@@ -1246,6 +1505,7 @@ class ScheduleController extends Controller
             ->get()
             ->mapWithKeys(fn (WorkShift $shift) => [
                 $shift->code => [
+                    'name' => $shift->name ?: $shift->code,
                     'start_time' => $this->normalizeTime($shift->start_time),
                     'end_time' => $this->normalizeTime($shift->end_time),
                     'is_day_off' => $shift->is_day_off,
@@ -1299,6 +1559,7 @@ class ScheduleController extends Controller
                 'date' => $holiday->date->toDateString(),
                 'name' => $holiday->name,
                 'holiday_type' => $holiday->holiday_type ?? ($holiday->is_national_holiday ? 'national' : 'joint_leave'),
+                'religion' => $holiday->religion,
                 'is_national_holiday' => (bool) $holiday->is_national_holiday,
             ])
             ->all();
@@ -1323,6 +1584,7 @@ class ScheduleController extends Controller
                 'date' => $holiday->date->toDateString(),
                 'name' => $holiday->name,
                 'holiday_type' => $holiday->holiday_type ?? ($holiday->is_national_holiday ? 'national' : 'joint_leave'),
+                'religion' => $holiday->religion,
                 'is_national_holiday' => (bool) $holiday->is_national_holiday,
             ])
             ->all();
@@ -1357,8 +1619,11 @@ class ScheduleController extends Controller
             return 'OFF';
         }
 
-        $base = Carbon::createFromFormat('H:i', $startTime)->format('H')
-            .Carbon::createFromFormat('H:i', $endTime)->format('H');
+        $start = Carbon::createFromFormat('H:i', $startTime);
+        $end = Carbon::createFromFormat('H:i', $endTime);
+        $base = ($start->minute === 0 && $end->minute === 0)
+            ? $start->format('H').$end->format('H')
+            : $start->format('Hi').'-'.$end->format('Hi');
 
         return $isWfa ? $base.'-WFA' : $base;
     }

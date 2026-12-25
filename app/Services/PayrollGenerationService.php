@@ -4,8 +4,12 @@ namespace App\Services;
 
 use App\Models\CompanySetting;
 use App\Models\Employee;
+use App\Models\EmployeeAllowance;
 use App\Models\EmployeeDeduction;
 use App\Models\PayrollRun;
+use App\Models\PublicHoliday;
+use App\Support\PayrollCutoffPeriod;
+use App\Support\TieredMinuteCalculator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,38 +24,12 @@ class PayrollGenerationService
      */
     public function calculatePeriodDates(string $period, ?CompanySetting $setting, ?string $customStart = null, ?string $customEnd = null): array
     {
-        if ($customStart && $customEnd) {
-            return [
-                Carbon::parse($customStart)->startOfDay(),
-                Carbon::parse($customEnd)->endOfDay(),
-            ];
-        }
-
-        $periodDate = Carbon::createFromFormat('Y-m-d', $period.'-01');
-        $cutoffDay = $setting?->payroll_cutoff_day ?? 'end_of_month';
-
-        if ($cutoffDay === 'end_of_month' || $cutoffDay === '' || ! is_numeric($cutoffDay)) {
-            return [
-                $periodDate->copy()->startOfMonth(),
-                $periodDate->copy()->endOfMonth(),
-            ];
-        }
-
-        $day = (int) $cutoffDay;
-        $end = $periodDate->copy()->day(min($day, $periodDate->daysInMonth))->endOfDay();
-
-        $prevMonth = $periodDate->copy()->subMonthNoOverflow();
-        $startDaySetting = $setting?->payroll_period_start_day;
-
-        if ($startDaySetting !== null && is_numeric($startDaySetting)) {
-            $startDay = min((int) $startDaySetting, $prevMonth->daysInMonth);
-            $start = $prevMonth->copy()->day($startDay)->startOfDay();
-        } else {
-            $prevCutoff = $prevMonth->copy()->day(min($day, $prevMonth->daysInMonth));
-            $start = $prevCutoff->copy()->addDay()->startOfDay();
-        }
-
-        return [$start, $end];
+        return PayrollCutoffPeriod::resolvePeriodDatesForSetting(
+            $period,
+            $setting,
+            $customStart,
+            $customEnd,
+        );
     }
 
     public function generateForPeriod(
@@ -129,6 +107,11 @@ class PayrollGenerationService
                 $old = $previous->get($data['employee_id']);
                 $item = $run->items()->updateOrCreate(['employee_id' => $data['employee_id']], $data);
                 if ($old) {
+                    if (array_key_exists('daily_allowance_manual_days', $old->calculation_basis ?? []) && isset($old->manual_overrides['proration_payable_days'])) {
+                        $basis = $item->calculation_basis;
+                        $basis['daily_allowance_manual_days'] = (int) $old->manual_overrides['proration_payable_days'];
+                        $item->calculation_basis = $basis;
+                    }
                     $item->forceFill([
                         'manual_overrides' => $old->manual_overrides,
                         'company_name' => $old->company_name ?: $item->company_name,
@@ -225,13 +208,16 @@ class PayrollGenerationService
                 $run->items()->createMany($items->toArray());
             }
 
-            $run->update([
-                'employees_count' => $items->count(),
-                'total_base_salary' => round((float) $items->sum('base_salary'), 2),
-                'total_allowances' => 0,
-                'total_deductions' => 0,
-                'total_net_salary' => round((float) $items->sum('net_salary'), 2),
-            ]);
+            $adjustments = app(PayrollAdjustmentService::class);
+            foreach ($run->items()->with('employee')->get() as $item) {
+                $employee = $item->employee;
+                $item->pph21_method = $employee?->pph21_enabled ? $employee->pph21_method : 'none';
+                $item->calculation_basis = ['ptkp_category' => $employee?->ptkp_category ?: 'TK/0'];
+                $adjustments->calculateTax($item);
+                $adjustments->itemTotals($item);
+                $item->save();
+            }
+            $adjustments->refreshTotals($run);
 
             return $run->refresh();
         });
@@ -242,9 +228,7 @@ class PayrollGenerationService
      */
     private function payrollItems(int $ownerId, PayrollRun $run, Carbon $start, Carbon $end, bool $includeSubCompanyEmployees = true, array $excludedEmployeeIds = []): Collection
     {
-        $setting = CompanySetting::query()
-            ->withoutGlobalScopes()
-            ->where('user_id', $ownerId)
+        $setting = CompanySetting::forAccount($ownerId)
             ->first();
 
         $employees = $this->employees($ownerId, $start, $end, $includeSubCompanyEmployees, $excludedEmployeeIds, $run->selected_employee_ids);
@@ -252,13 +236,41 @@ class PayrollGenerationService
             $employees = $employees->whereIn('id', $run->selected_employee_ids);
         }
         if ($run->batch_purpose !== 'additional') {
+            $existingManualEmployeeIds = $run->exists
+                ? $run->items()
+                    ->whereNotNull('manual_overrides')
+                    ->get(['employee_id', 'manual_overrides'])
+                    ->filter(fn ($item) => ! empty($item->manual_overrides['is_manual_entry']))
+                    ->pluck('employee_id')
+                    ->all()
+                : [];
+
+            $employees = $employees->filter(function (Employee $employee) use ($start, $existingManualEmployeeIds): bool {
+                if (in_array($employee->id, $existingManualEmployeeIds, true)) {
+                    return true;
+                }
+
+                if ($employee->offboarded_at && Carbon::parse($employee->offboarded_at)->toDateString() < $start->toDateString()) {
+                    return false;
+                }
+
+                return true;
+            });
+
             $alreadyPaid = \App\Models\PayrollItem::query()->where('user_id', $ownerId)
                 ->whereHas('payrollRun', fn ($q) => $q->where('user_id', $ownerId)->where('period', $run->period)->where('type', 'regular')->where('batch_purpose', 'regular')->released())
                 ->pluck('employee_id');
             $employees = $employees->whereNotIn('id', $alreadyPaid);
         }
+        $religiousHolidaysByDate = PublicHoliday::forAccount($ownerId)
+            ->when(! ($setting?->use_scheduled_daily_payroll ?? false), fn ($query) => $query->whereNotNull('religion'))
+            ->where('date', '>=', $start->toDateString())
+            ->where('date', '<', $end->copy()->addDay()->toDateString())
+            ->get()
+            ->groupBy(fn (PublicHoliday $holiday): string => $holiday->date->toDateString());
+
         $items = $employees
-            ->map(fn (Employee $employee): array => $this->payrollItem($ownerId, $run, $employee, $start, $end, $setting))
+            ->map(fn (Employee $employee): array => $this->payrollItem($ownerId, $run, $employee, $start, $end, $setting, $religiousHolidaysByDate))
             ->values();
 
         return $this->applyServiceFee($items, $employees, (float) ($run->service_fee_total ?? 0));
@@ -271,31 +283,34 @@ class PayrollGenerationService
      */
     private function employees(int $ownerId, Carbon $start, Carbon $end, bool $includeSubCompanyEmployees = true, array $excludedEmployeeIds = [], ?array $selectedEmployeeIds = null): Collection
     {
-        return Employee::query()
-            ->withoutGlobalScopes()
-            ->where('user_id', $ownerId)
+        return Employee::forAccount($ownerId)
             ->whereDate('hire_date', '<=', $end->toDateString())
-            ->where(function ($query) use ($start, $end, $selectedEmployeeIds): void {
+            ->where(function ($query) use ($ownerId, $start, $end, $selectedEmployeeIds): void {
                 $query
                     ->where(function ($active): void {
                         $active->where('is_active', true)
                             ->whereIn('employment_status', ['active', 'probation', 'on_leave']);
                     })
-                    ->orWhere(function ($resigned) use ($start, $end): void {
+                    ->orWhere(function ($resigned) use ($ownerId, $start, $end): void {
                         $resigned->where('employment_status', 'resigned')
-                            ->where(function ($q) use ($start, $end): void {
-                                $q->whereHas('attendances', function ($attQuery) use ($start, $end): void {
-                                    $attQuery->withoutGlobalScopes()
-                                        ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
-                                        ->where(function ($att): void {
-                                            $att->whereNotNull('check_in_at')
-                                                ->orWhereIn('status', ['present', 'late', 'wfa']);
-                                        });
-                                })
-                                ->orWhere(function ($offboarded) use ($start, $end): void {
+                            ->where(function ($q) use ($ownerId, $start, $end): void {
+                                $q->where(function ($offboarded) use ($start, $end): void {
                                     $offboarded->whereNotNull('offboarded_at')
                                         ->whereBetween('offboarded_at', [$start->toDateString(), $end->toDateString()]);
-                                });
+                                })
+                                    ->orWhere(function ($withAtt) use ($ownerId, $start, $end): void {
+                                        $withAtt->where(function ($o) use ($start): void {
+                                            $o->whereNull('offboarded_at')
+                                                ->orWhere('offboarded_at', '>=', $start->toDateString());
+                                        })->whereHas('attendances', function ($attQuery) use ($ownerId, $start, $end): void {
+                                            $attQuery->forAccount($ownerId)
+                                                ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
+                                                ->where(function ($att): void {
+                                                    $att->whereNotNull('check_in_at')
+                                                        ->orWhereIn('status', ['present', 'late', 'wfa']);
+                                                });
+                                        });
+                                    });
                             });
                     });
 
@@ -308,8 +323,7 @@ class PayrollGenerationService
             ->with([
                 'allowances' => function ($query) use ($ownerId, $start, $end): void {
                     $query
-                        ->withoutGlobalScopes()
-                        ->where('user_id', $ownerId)
+                        ->forAccount($ownerId)
                         ->where('is_active', true)
                         ->where(function ($builder) use ($end): void {
                             $builder->whereNull('effective_start_date')
@@ -321,24 +335,24 @@ class PayrollGenerationService
                         });
                 },
                 'overtimeRequests' => function ($query) use ($ownerId, $start, $end): void {
-                    $query->withoutGlobalScopes()
-                        ->where('user_id', $ownerId)
+                    $query->forAccount($ownerId)
                         ->where('status', 'approved')
-                        ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()]);
+                        ->whereDate('work_date', '>=', $start->toDateString())
+                        ->whereDate('work_date', '<=', $end->toDateString());
                 },
                 'schedules' => function ($query) use ($ownerId, $start, $end): void {
-                    $query->withoutGlobalScopes()
-                        ->where('user_id', $ownerId)
-                        ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()]);
+                    $query->forAccount($ownerId)
+                        ->whereDate('work_date', '>=', $start->toDateString())
+                        ->whereDate('work_date', '<=', $end->toDateString());
                 },
                 'attendances' => function ($query) use ($ownerId, $start, $end): void {
-                    $query->withoutGlobalScopes()
+                    $query->withoutGlobalScope('account_owner')
                         ->where(fn ($q) => $q->where('user_id', $ownerId)->orWhereNull('user_id'))
-                        ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()]);
+                        ->whereDate('attendance_date', '>=', $start->toDateString())
+                        ->whereDate('attendance_date', '<=', $end->toDateString());
                 },
                 'leaveRequests' => function ($query) use ($ownerId, $start, $end): void {
-                    $query->withoutGlobalScopes()
-                        ->where('user_id', $ownerId)
+                    $query->forAccount($ownerId)
                         ->where('status', 'approved')
                         ->whereDate('start_date', '<=', $end->toDateString())
                         ->whereDate('end_date', '>=', $start->toDateString());
@@ -394,6 +408,7 @@ class PayrollGenerationService
     }
 
     /**
+     * @param  Collection<string, Collection<int, PublicHoliday>>|null  $religiousHolidaysByDate
      * @return array<string, mixed>
      */
     private function payrollItem(
@@ -403,58 +418,99 @@ class PayrollGenerationService
         Carbon $start,
         Carbon $end,
         ?CompanySetting $setting,
+        ?Collection $religiousHolidaysByDate = null,
     ): array {
         $monthlyBaseSalary = (float) ($employee->base_salary ?? 0);
         [$prorationFactor, $workingDays, $payableDays] = $this->prorationDetails($employee, $start, $end, $setting);
+        $activeWorkingDays = $setting ? $setting->resolveActiveWorkingDays($start, $end, $employee) : 22;
+
+        $scheduledScheme = \App\Support\ScheduledPayrollRules::enabled($setting, $employee);
+        $qualifyingHolidayDates = $scheduledScheme ? [] : $this->qualifyingReligiousHolidayDates($employee, $religiousHolidaysByDate);
+
         $isDailyWorker = $employee->employment_type === 'DW';
         $dailyWage = (float) ($employee->daily_wage ?? 0);
+        // Daily workers attending on an explicit matching religious holiday are paid via overtime, not normal daily wage.
         $paidAttendanceDays = $isDailyWorker
-            ? $employee->attendances->whereIn('status', ['present', 'late', 'wfa'])->unique('attendance_date')->count()
+            ? $employee->attendances
+                ->whereIn('status', ['present', 'late', 'wfa'])
+                ->unique('attendance_date')
+                ->filter(fn ($att): bool => ! isset($qualifyingHolidayDates[$att->attendance_date?->toDateString() ?? '']))
+                ->count()
             : 0;
         $baseSalary = $isDailyWorker
             ? round($dailyWage * $paidAttendanceDays, 2)
             : round($monthlyBaseSalary * $prorationFactor, 2);
 
-        $allowanceGrouped = $employee->allowances
-            ->groupBy('name')
-            ->map(fn ($rows) => round((float) $rows->sum('amount') * $prorationFactor, 2))
-            ->sortKeys();
+        $isWhitelisted = (bool) ($employee->is_whitelisted ?? false);
+        $earlyLeaveExemptions = $setting?->daily_allowance_half_pay_enabled && ! $isWhitelisted
+            ? app(QuotaEarlyLeaveService::class)->exemptionsForPeriod($ownerId, (int) $employee->id, $start->toDateString(), $end->toDateString()) : [];
+        $unrecordedCutoffDates = $isWhitelisted
+            ? []
+            : $this->unrecordedAttendanceCutoffDates($employee, $start, $end, $setting);
+        $attendanceSummary = $this->summarizeAttendanceForPeriod($employee, $start, $end, $setting, $unrecordedCutoffDates);
+        $validAttendanceLookup = array_fill_keys($attendanceSummary['valid_dates'], true);
 
-        $allowancesTotal = round((float) $allowanceGrouped->sum(), 2);
-        $unpaidLeaveDays = $isDailyWorker ? 0 : $this->unpaidLeaveDays($employee, $start, $end);
-        $activeWorkingDays = $setting ? $setting->resolveActiveWorkingDays($start, $end, $employee) : 22;
+        $holidayBonus = [];
+        $schemeDays = null;
+        if ($scheduledScheme) {
+            [$employmentStart, $employmentEnd] = $this->employmentBounds($employee, $start, $end);
+            $nationalDates = ($religiousHolidaysByDate ?? collect())->filter(fn ($rows) => $rows->contains(fn ($holiday) => $holiday->is_national_holiday && $holiday->holiday_type === 'national'))->keys()->all();
+            $schemeDays = \App\Support\ScheduledPayrollRules::days($employee, $employmentStart, $employmentEnd, $attendanceSummary, array_fill_keys($nationalDates, true));
+            $workingDays = $activeWorkingDays = 26;
+            $payableDays = $schemeDays['payable_days'];
+            $prorationFactor = $payableDays / 26;
+            $baseSalary = round($monthlyBaseSalary * $prorationFactor, 2);
+            $validAttendanceLookup = $schemeDays['worked_dates'];
+            foreach ($schemeDays['holiday_dates'] as $date) {
+                $extra = $monthlyBaseSalary / 26;
+                foreach ($employee->allowances as $allowance) {
+                    if (EmployeeAllowance::normalizeCalculationType($allowance->calculation_type) === 'daily' && $this->eligibleDailyAllowanceDays($allowance, $employmentStart, $employmentEnd, [$date => true]) > 0) {
+                        $extra += (float) $allowance->amount;
+                    }
+                }
+                $holidayBonus['Bonus Kerja Hari Libur Nasional ('.$date.')'] = round($extra, 2);
+            }
+            $unrecordedCutoffDates = [];
+        }
+
+        $unpaidLeaveDays = $scheduledScheme ? 0 : $this->unpaidLeaveDays($employee, $start, $end);
+        $monthlyAllowanceAbsenceDays = $scheduledScheme ? 0 : $attendanceSummary['alpha_days'] + $unpaidLeaveDays;
+        $monthlyAllowanceFactor = max(0.0, $prorationFactor - ($monthlyAllowanceAbsenceDays / $activeWorkingDays));
+
+        $allowanceResult = $this->resolveAllowanceBreakdown(
+            $employee,
+            $start,
+            $end,
+            $monthlyAllowanceFactor,
+            $setting,
+            $validAttendanceLookup,
+            $earlyLeaveExemptions,
+        );
+        $allowanceGrouped = collect($allowanceResult['breakdown']);
+        $allowancesTotal = $allowanceResult['total'] + array_sum($holidayBonus);
+        $monthlyAllowancesNominal = $allowanceResult['monthly_total_nominal'];
+
         $unpaidLeaveDeduction = round(
-            (($monthlyBaseSalary + (float) $employee->allowances->sum('amount')) / $activeWorkingDays) * $unpaidLeaveDays,
+            $isDailyWorker ? 0 : ($monthlyBaseSalary / $activeWorkingDays) * $unpaidLeaveDays,
             2,
         );
 
-        // Overtime calculation
+        // Overtime calculation (approved requests + any worked matching religious holiday attendances)
         $eventOvertimePay = (float) $employee->overtimeRequests->where('is_event', true)->sum('event_nominal');
-        $actualOvertimeHours = (float) $employee->overtimeRequests->where('is_event', false)->sum('total_hours');
-        $overtimeHours = $this->payableOvertimeHours($actualOvertimeHours, $setting);
-        $overtimePay = $eventOvertimePay;
-        if ($overtimeHours > 0) {
-            $isFixedRate = ($setting?->overtime_rate_type ?? 'formula') === 'fixed'
-                && (float) ($setting?->overtime_fixed_rate_per_hour ?? 0) > 0;
-
-            if ($isFixedRate) {
-                $fixedRate = (float) $setting->overtime_fixed_rate_per_hour;
-                $overtimePay += round($overtimeHours * $fixedRate, 2);
-            } else {
-                $hourlyRate = $monthlyBaseSalary / max((int) ($setting?->overtime_hour_divisor ?? 173), 1);
-                $multiplierHour1 = (float) ($setting?->overtime_multiplier_hour1 ?? 1.5);
-                $multiplierSubsequent = (float) ($setting?->overtime_multiplier_subsequent ?? 2.0);
-                $firstHour = min($overtimeHours, 1.0);
-                $remainingHours = max($overtimeHours - 1.0, 0.0);
-                $overtimePay += round(
-                    ($firstHour * $multiplierHour1 + $remainingHours * $multiplierSubsequent) * $hourlyRate,
-                    2
-                );
-            }
-        }
+        [$overtimeHours, $regularOvertimePay] = $this->calculateRegularOvertime(
+            $employee,
+            $qualifyingHolidayDates,
+            $setting,
+            $monthlyBaseSalary,
+            $isDailyWorker,
+            $dailyWage,
+            $activeWorkingDays,
+            array_fill_keys($schemeDays['holiday_dates'] ?? [], true),
+        );
+        $overtimePay = round($eventOvertimePay + $regularOvertimePay, 2);
 
         // BPJS calculation: applies when company has BPJS enabled and employee has bpjs active and configured
-        $bpjsWageBase = $monthlyBaseSalary + (float) $employee->allowances->sum('amount');
+        $bpjsWageBase = $monthlyBaseSalary + $monthlyAllowancesNominal;
         $hasBpjsKes = (bool) ($setting?->bpjs_kesehatan_enabled ?? false)
             && (bool) ($employee->bpjs_kesehatan_enabled ?? false)
             && (! empty($employee->bpjs_kesehatan_number) || $employee->bpjs_kesehatan_enabled === true && ($setting?->bpjs_kesehatan_enabled ?? false));
@@ -498,7 +554,7 @@ class PayrollGenerationService
             empBpjsJpEnabled: $empBpjsJp,
             jkkRate: (float) ($setting?->bpjs_jkk_rate ?? 0.240),
             kesWageCap: (float) ($setting?->bpjs_kesehatan_wage_cap ?? 12_000_000),
-            jpWageCap: (float) ($setting?->bpjs_jp_wage_cap ?? 10_042_300),
+            jpWageCap: (float) ($setting?->bpjs_jp_wage_cap ?? 11_086_300),
             empBpjsJkkEnabled: $empBpjsJkk,
             empBpjsJkmEnabled: $empBpjsJkm,
             empBpjsJhtEnabled: $empBpjsJht,
@@ -520,13 +576,9 @@ class PayrollGenerationService
             $pph21Method = (string) $employee->pph21_method;
 
             // Taxable Gross Income for TER Bulanan:
-            // Base salary (prorated if applicable) + Allowances + Overtime + Taxable company benefits (BPJS JKK, JKM, BPJS Kes)
-            $taxableBenefits = round(
-                (float) ($bpjs['bpjs_jkk_company'] ?? 0)
-                + (float) ($bpjs['bpjs_jkm_company'] ?? 0)
-                + (float) ($bpjs['bpjs_kesehatan_company'] ?? 0),
-                2
-            );
+            // Base salary (prorated if applicable) + Allowances + Overtime + Taxable company benefits
+            // (BPJS JKK, JKM, BPJS Kes perusahaan, plus employee BPJS portions borne by company when salary_type = 'net')
+            $taxableBenefits = round((float) ($bpjs['taxable_additions'] ?? 0), 2);
             $taxableGross = round($baseSalary + $allowancesTotal + $overtimePay + $taxableBenefits, 2);
 
             $terCalculator = app(Pph21TerCalculatorService::class);
@@ -562,91 +614,167 @@ class PayrollGenerationService
             );
         }
 
-        $kasbonDeduction = $this->deductionTotal($ownerId, $employee, $start, $end, 'kasbon');
-
-        $manualDendas = EmployeeDeduction::query()
-            ->withoutGlobalScopes()
-            ->where('user_id', $ownerId)
+        $kasbonInstallments = EmployeeDeduction::forAccount($ownerId)
             ->where('employee_id', $employee->id)
-            ->where('type', 'denda')
+            ->where('type', 'kasbon')
             ->whereBetween('deduction_date', [$start->toDateString(), $end->toDateString()])
-            ->get();
+            ->orderBy('deduction_date')->orderBy('id')
+            ->get(['id', 'amount', 'installment_number', 'installment_count']);
+        $kasbonDeduction = round((float) $kasbonInstallments->sum('amount'), 2);
 
-        $manualDendaDeduction = round((float) $manualDendas->sum('amount'), 2);
-        $manualBreakdownItems = $manualDendas->map(function ($denda) use ($start): array {
-            return [
-                'id' => 'manual_'.$denda->id,
-                'type' => 'manual_denda',
-                'type_label' => 'Denda Manual',
-                'reference_id' => $denda->id,
-                'date' => $denda->deduction_date?->toDateString() ?? $start->toDateString(),
-                'title' => 'Denda Manual',
-                'description' => ! empty($denda->notes) ? $denda->notes : 'Potongan denda manual',
-                'amount' => round((float) $denda->amount, 2),
-                'is_reverted' => false,
-            ];
-        })->values()->all();
+        if ($isWhitelisted) {
+            $manualDendaDeduction = 0.0;
+            $manualBreakdownItems = [];
+            $attendanceLateDeduction = 0.0;
+            $lateBreakdownItems = [];
+            $attendanceEarlyLeaveDeduction = 0.0;
+            $earlyLeaveBreakdownItems = [];
+            $unrecordedCutoffDates = [];
+            $unrecordedCutoffDeduction = 0.0;
+            $unrecordedBreakdownItems = [];
+            $dendaBreakdown = [];
+        } else {
+            $manualDendas = EmployeeDeduction::forAccount($ownerId)
+                ->where('employee_id', $employee->id)
+                ->where('type', 'denda')
+                ->whereBetween('deduction_date', [$start->toDateString(), $end->toDateString()])
+                ->get();
 
-        $attendanceLateDeduction = 0.0;
-        $lateBreakdownItems = [];
-        foreach ($employee->attendances as $att) {
-            $penalty = app(\App\Services\AttendanceStatusService::class)->calculateLatePenaltyForAttendance(
-                $att,
-                $setting,
-                $employee,
-                syncAttendanceRecord: true,
-                activeWorkingDays: $activeWorkingDays,
-            );
-            if ($penalty > 0) {
-                $attendanceLateDeduction += $penalty;
-                $dateStr = $att->attendance_date?->toDateString() ?? '';
-                $lateMin = (int) ($att->late_minutes ?? 0);
-                $desc = $lateMin > 0 ? "Terlambat {$lateMin} menit" : 'Terlambat presensi';
-                $isHalfDay = (bool) ($att->is_half_day ?? false);
-                if ($isHalfDay) {
-                    $desc .= ' (Setengah hari)';
-                }
-                $lateBreakdownItems[] = [
-                    'id' => 'late_'.$att->id,
-                    'type' => 'late_attendance',
-                    'type_label' => $isHalfDay ? 'Keterlambatan (Potong Setengah Hari)' : 'Keterlambatan Presensi',
-                    'reference_id' => $att->id,
-                    'date' => $dateStr,
-                    'title' => $isHalfDay ? 'Potongan Setengah Hari (Terlambat)' : 'Denda Keterlambatan',
-                    'description' => $desc,
-                    'amount' => round($penalty, 2),
+            $manualDendaDeduction = round((float) $manualDendas->sum('amount'), 2);
+            $manualBreakdownItems = $manualDendas->map(function ($denda) use ($start): array {
+                return [
+                    'id' => 'manual_'.$denda->id,
+                    'type' => 'manual_denda',
+                    'type_label' => 'Denda Manual',
+                    'reference_id' => $denda->id,
+                    'date' => $denda->deduction_date?->toDateString() ?? $start->toDateString(),
+                    'title' => 'Denda Manual',
+                    'description' => ! empty($denda->notes) ? $denda->notes : 'Potongan denda manual',
+                    'amount' => round((float) $denda->amount, 2),
                     'is_reverted' => false,
-                    'is_half_day' => $isHalfDay,
+                ];
+            })->values()->all();
+
+            $statusService = app(\App\Services\AttendanceStatusService::class);
+            [$employmentStart, $employmentEnd] = $this->employmentBounds($employee, $start, $end);
+            $employmentStartDate = $employmentStart->toDateString();
+            $employmentEndDate = $employmentEnd->toDateString();
+
+            $attendanceLateDeduction = 0.0;
+            $lateBreakdownItems = [];
+            $attendanceEarlyLeaveDeduction = 0.0;
+            $earlyLeaveBreakdownItems = [];
+            $halfDayDates = [];
+            foreach ($employee->attendances as $att) {
+                $attDateStr = $att->attendance_date?->toDateString() ?? '';
+                if ($attDateStr !== '' && ($attDateStr < $employmentStartDate || $attDateStr > $employmentEndDate)) {
+                    continue;
+                }
+
+                $penalty = $statusService->calculateLatePenaltyForAttendance(
+                    $att,
+                    $setting,
+                    $employee,
+                    syncAttendanceRecord: true,
+                    activeWorkingDays: $activeWorkingDays,
+                );
+                $earlyPenalty = $statusService->calculateEarlyLeavePenaltyForAttendance(
+                    $att, $setting, syncAttendanceRecord: true, employee: $employee,
+                );
+                $lateHalfDay = (int) ($att->late_minutes ?? 0) > (float) ($setting?->daily_allowance_late_hours ?? 2) * 60;
+                $earlyExempt = $earlyLeaveExemptions[$attDateStr] ?? 0;
+                $earlyHalfDay = max(0, (int) ($att->early_leave_minutes ?? 0) - $earlyExempt) > (float) ($setting?->daily_allowance_early_hours ?? 2) * 60;
+                if ($setting?->daily_allowance_half_pay_enabled && ! $isWhitelisted
+                    && isset($validAttendanceLookup[$attDateStr]) && ($lateHalfDay || $earlyHalfDay)) {
+                    if (! isset($halfDayDates[$attDateStr])) {
+                        $halfDayDates[$attDateStr] = true;
+                        $halfDayPenalty = round(($isDailyWorker ? $dailyWage : $monthlyBaseSalary / $activeWorkingDays) * 0.5, 2);
+                        $attendanceLateDeduction += $halfDayPenalty;
+                        $lateBreakdownItems[] = [
+                            'id' => 'half_day_'.$att->id, 'type' => 'late_attendance',
+                            'type_label' => 'Potongan Gapok Setengah Hari', 'reference_id' => $att->id,
+                            'date' => $attDateStr, 'title' => 'Potongan Gapok Setengah Hari',
+                            'description' => $lateHalfDay && $earlyHalfDay ? 'Terlambat dan pulang awal melewati ambang (dihitung sekali)'
+                                : ($lateHalfDay ? 'Terlambat melewati ambang setengah hari' : 'Pulang awal melewati ambang setengah hari'),
+                            'amount' => $halfDayPenalty, 'is_reverted' => false, 'is_half_day' => true,
+                        ];
+                    }
+
+                    continue;
+                }
+                if ($penalty > 0) {
+                    $attendanceLateDeduction += $penalty;
+                    $dateStr = $att->attendance_date?->toDateString() ?? '';
+                    $lateMin = (int) ($att->late_minutes ?? 0);
+                    $desc = $lateMin > 0 ? "Terlambat {$lateMin} menit" : 'Terlambat presensi';
+                    $isHalfDay = (bool) ($att->is_half_day ?? false);
+                    if ($isHalfDay) {
+                        $desc .= ' (Setengah hari)';
+                    }
+                    $lateBreakdownItems[] = [
+                        'id' => 'late_'.$att->id,
+                        'type' => 'late_attendance',
+                        'type_label' => $isHalfDay ? 'Keterlambatan (Potong Setengah Hari)' : 'Keterlambatan Presensi',
+                        'reference_id' => $att->id,
+                        'date' => $dateStr,
+                        'title' => $isHalfDay ? 'Potongan Setengah Hari (Terlambat)' : 'Denda Keterlambatan',
+                        'description' => $desc,
+                        'amount' => round($penalty, 2),
+                        'is_reverted' => false,
+                        'is_half_day' => $isHalfDay,
+                    ];
+                }
+
+                if ($earlyPenalty > 0) {
+                    $attendanceEarlyLeaveDeduction += $earlyPenalty;
+                    $dateStr = $att->attendance_date?->toDateString() ?? '';
+                    $earlyMin = (int) ($att->early_leave_minutes ?? 0);
+                    $earlyLeaveBreakdownItems[] = [
+                        'id' => 'early_'.$att->id,
+                        'type' => 'early_leave_attendance',
+                        'type_label' => 'Pulang Mendahului',
+                        'reference_id' => $att->id,
+                        'date' => $dateStr,
+                        'title' => 'Denda Pulang Mendahului',
+                        'description' => $earlyMin > 0 ? "Pulang lebih awal {$earlyMin} menit" : 'Pulang mendahului jam kerja',
+                        'amount' => round($earlyPenalty, 2),
+                        'is_reverted' => false,
+                    ];
+                }
+            }
+            $attendanceLateDeduction = round($attendanceLateDeduction, 2);
+            $attendanceEarlyLeaveDeduction = round($attendanceEarlyLeaveDeduction, 2);
+
+            // Jika karyawan tidak clock in dan clock out sampai batas cutoff maka berlaku potongan Alpha senilai prorate 1 hari kerja
+            // Monthly allowances already exclude alpha days in the earnings breakdown.
+            $alphaDailyProrateRate = round($monthlyBaseSalary / $activeWorkingDays, 2);
+            $unrecordedCutoffDeduction = round(count($unrecordedCutoffDates) * $alphaDailyProrateRate, 2);
+            $unrecordedBreakdownItems = [];
+            foreach ($unrecordedCutoffDates as $missingDate) {
+                $unrecordedBreakdownItems[] = [
+                    'id' => 'unrecorded_'.$missingDate,
+                    'type' => 'unrecorded_cutoff',
+                    'type_label' => 'Potongan Alpha',
+                    'reference_id' => null,
+                    'date' => $missingDate,
+                    'title' => 'Potongan Alpha (Tidak Absen Sampai Cutoff)',
+                    'description' => 'Potongan Alpha 1 hari kerja (prorata)',
+                    'amount' => $alphaDailyProrateRate,
+                    'is_reverted' => false,
                 ];
             }
-        }
-        $attendanceLateDeduction = round($attendanceLateDeduction, 2);
 
-        // Jika karyawan tidak absen sampai masa cutoff maka termasuk potongan setengah hari prorate
-        $unrecordedCutoffDates = $this->unrecordedAttendanceCutoffDates($employee, $start, $end, $setting);
-        $halfDayProrateRate = round(0.5 * (($monthlyBaseSalary + (float) $employee->allowances->where('is_active', true)->sum('amount')) / $activeWorkingDays), 2);
-        $unrecordedCutoffDeduction = round(count($unrecordedCutoffDates) * $halfDayProrateRate, 2);
-        $unrecordedBreakdownItems = [];
-        foreach ($unrecordedCutoffDates as $missingDate) {
-            $unrecordedBreakdownItems[] = [
-                'id' => 'unrecorded_'.$missingDate,
-                'type' => 'unrecorded_cutoff',
-                'type_label' => 'Tidak Absen Cutoff',
-                'reference_id' => null,
-                'date' => $missingDate,
-                'title' => 'Tidak Absen Sampai Cutoff',
-                'description' => 'Potongan 0.5 hari kerja (prorata)',
-                'amount' => $halfDayProrateRate,
-                'is_reverted' => false,
-            ];
+            $dendaBreakdown = array_merge($lateBreakdownItems, $earlyLeaveBreakdownItems, $unrecordedBreakdownItems, $manualBreakdownItems);
         }
 
-        $dendaBreakdown = array_merge($lateBreakdownItems, $unrecordedBreakdownItems, $manualBreakdownItems);
-
+        if ($setting?->daily_allowance_half_pay_enabled && ! $isWhitelisted) {
+            // Attendance penalty evaluation above may refresh minute totals from the assigned shift.
+            $allowanceResult = $this->resolveAllowanceBreakdown($employee, $start, $end, $monthlyAllowanceFactor, $setting, $validAttendanceLookup, $earlyLeaveExemptions);
+            $allowanceGrouped = collect($allowanceResult['breakdown']);
+            $allowancesTotal = $allowanceResult['total'] + array_sum($holidayBonus);
+        }
         $manualDeductionBreakdown = [];
-        $otherDeductions = EmployeeDeduction::query()
-            ->withoutGlobalScopes()
-            ->where('user_id', $ownerId)
+        $otherDeductions = EmployeeDeduction::forAccount($ownerId)
             ->where('employee_id', $employee->id)
             ->whereNotIn('type', ['kasbon', 'denda'])
             ->whereBetween('deduction_date', [$start->toDateString(), $end->toDateString()])
@@ -656,9 +784,17 @@ class PayrollGenerationService
             $label = ! empty($otherDeduction->notes) ? $otherDeduction->notes : ucfirst(str_replace('_', ' ', $otherDeduction->type));
             $manualDeductionBreakdown[$label] = round(($manualDeductionBreakdown[$label] ?? 0) + (float) $otherDeduction->amount, 2);
         }
+        $dailyAllowanceDeductions = [];
+        foreach ($allowanceResult['daily_details'] as $name => $detail) {
+            if ((float) ($detail['half_pay_deduction'] ?? 0) > 0) {
+                $label = 'Potongan 50% '.$name.' (terlambat/pulang awal)';
+                $dailyAllowanceDeductions[$label] = (float) $detail['half_pay_deduction'];
+                $manualDeductionBreakdown[$label] = (float) ($manualDeductionBreakdown[$label] ?? 0) + $dailyAllowanceDeductions[$label];
+            }
+        }
         $manualDeductionTotal = round(collect($manualDeductionBreakdown)->sum(), 2);
 
-        $dendaDeduction = round($manualDendaDeduction + $attendanceLateDeduction + $unrecordedCutoffDeduction, 2);
+        $dendaDeduction = round($manualDendaDeduction + $attendanceLateDeduction + $attendanceEarlyLeaveDeduction + $unrecordedCutoffDeduction, 2);
         $deductionsTotal = round(
             $kasbonDeduction + $dendaDeduction + $unpaidLeaveDeduction + $pph21Deduction + $manualDeductionTotal + $bpjs['bpjs_total_employee'],
             2
@@ -669,6 +805,12 @@ class PayrollGenerationService
             $kasbonDeduction + $dendaDeduction + $unpaidLeaveDeduction + (in_array($pph21Method, ['gross_up', 'ter_bulanan_gross_up'], true) ? 0 : $pph21Deduction) + $manualDeductionTotal + $bpjs['bpjs_total_employee'],
             2
         );
+        $companySavingEnabled = (bool) ($setting?->company_saving_enabled ?? false);
+        $companySavingDeduction = $companySavingEnabled ? round(max((float) ($setting?->company_saving_employee_amount ?? 0), 0), 2) : 0.0;
+        $companySavingBenefit = $companySavingEnabled ? round(max((float) ($setting?->company_saving_company_amount ?? 0), 0), 2) : 0.0;
+        $deductionsTotal = round($deductionsTotal + $companySavingDeduction, 2);
+        $takeHomePayDeductions = round($takeHomePayDeductions + $companySavingDeduction, 2);
+
         $netSalary = round(max(($baseSalary + $allowancesTotal + $overtimePay) - $takeHomePayDeductions, 0), 2);
 
         return [
@@ -678,7 +820,28 @@ class PayrollGenerationService
             'company_identity' => ['owner_id' => $ownerId, 'sub_company_id' => $employee->sub_company_id],
             'company_name' => $employee->subCompany?->name ?: ($setting?->name ?: 'Perusahaan'),
             'company_details' => $employee->subCompany ? $employee->subCompany->address : $setting?->details,
-            'calculation_basis' => ['base_salary' => $monthlyBaseSalary, 'fixed_allowances' => $employee->allowances->groupBy('name')->map(fn ($rows) => round((float) $rows->sum('amount'), 2))->all(), 'monthly' => ! $isDailyWorker, 'ptkp_category' => $employee->ptkp_category ?: 'TK/0', 'unpaid_days' => $unpaidLeaveDays],
+            'calculation_basis' => [
+                'base_salary' => $monthlyBaseSalary,
+                'fixed_allowances' => $allowanceResult['monthly_basis'],
+                'daily_allowances' => $allowanceResult['daily_breakdown'],
+                'daily_allowance_details' => $allowanceResult['daily_details'],
+                'daily_allowance_deductions' => $dailyAllowanceDeductions,
+                'kasbon_installments' => $kasbonInstallments->toArray(),
+                'monthly' => ! $isDailyWorker,
+                'scheduled_daily_payroll' => $scheduledScheme,
+                'generated_payable_days' => $payableDays,
+                'tax_paid_days' => $paidAttendanceDays,
+                'ptkp_category' => $employee->ptkp_category ?: 'TK/0',
+                'unpaid_days' => $unpaidLeaveDays,
+                'monthly_allowance_absence_days' => $monthlyAllowanceAbsenceDays,
+                'valid_attendance_days' => $attendanceSummary['valid_days'],
+                'valid_attendance_dates' => $attendanceSummary['valid_dates'],
+                'alpha_days' => $attendanceSummary['alpha_days'],
+                'alpha_dates' => $attendanceSummary['alpha_dates'],
+                'has_alpha' => $attendanceSummary['has_alpha'],
+                'expected_working_days' => $attendanceSummary['expected_working_days'],
+                'leave_days' => $attendanceSummary['leave_days'],
+            ],
             'base_salary' => $baseSalary,
             'allowances_total' => $allowancesTotal,
             'is_prorated' => $prorationFactor < 1,
@@ -713,14 +876,31 @@ class PayrollGenerationService
             'unpaid_leave_deduction' => $unpaidLeaveDeduction,
             'manual_deduction_total' => $manualDeductionTotal,
             'manual_deduction_breakdown' => $manualDeductionBreakdown,
+            'company_saving_deduction' => $companySavingDeduction,
+            'company_saving_benefit' => $companySavingBenefit,
             'deductions_total' => $deductionsTotal,
             'net_salary' => $netSalary,
             'allowance_breakdown' => $allowanceGrouped->toArray(),
             'variable_allowance_breakdown' => [],
-            'bonus_breakdown' => [],
+            'bonus_breakdown' => $holidayBonus,
             'created_at' => now(),
             'updated_at' => now(),
         ];
+    }
+
+    /**
+     * @return array{0: Carbon, 1: Carbon}
+     */
+    private function employmentBounds(Employee $employee, Carbon $start, Carbon $end): array
+    {
+        $employmentStart = $employee->hire_date && $employee->hire_date->greaterThan($start)
+            ? Carbon::parse($employee->hire_date)->startOfDay()
+            : $start->copy()->startOfDay();
+        $employmentEnd = $employee->offboarded_at && $employee->offboarded_at->lessThan($end)
+            ? Carbon::parse($employee->offboarded_at)->startOfDay()
+            : $end->copy()->startOfDay();
+
+        return [$employmentStart, $employmentEnd];
     }
 
     /**
@@ -729,12 +909,7 @@ class PayrollGenerationService
     private function prorationDetails(Employee $employee, Carbon $start, Carbon $end, ?CompanySetting $setting = null): array
     {
         $workingDays = $setting?->resolveActiveWorkingDays($start, $end, $employee) ?? 22;
-        $employmentStart = $employee->hire_date && $employee->hire_date->greaterThan($start)
-            ? Carbon::parse($employee->hire_date)
-            : $start->copy();
-        $employmentEnd = $employee->offboarded_at && $employee->offboarded_at->lessThan($end)
-            ? Carbon::parse($employee->offboarded_at)
-            : $end->copy();
+        [$employmentStart, $employmentEnd] = $this->employmentBounds($employee, $start, $end);
 
         if ($employmentStart->greaterThan($employmentEnd)) {
             return [0.0, $workingDays, 0];
@@ -767,10 +942,14 @@ class PayrollGenerationService
         $endStr = $end->toDateString();
 
         // 1. Absensi aktual dalam periode penggajian (minimal sudah clock in atau berstatus hadir/wfa/on_leave)
+        // Abaikan absensi di luar masa aktif kerja karyawan (misal absensi setelah offboarded_at)
         $attendanceDates = $employee->attendances
-            ->filter(function ($att) use ($startStr, $endStr): bool {
+            ->filter(function ($att) use ($startStr, $endStr, $employmentStart, $employmentEnd): bool {
                 $attDate = $att->attendance_date ? Carbon::parse($att->attendance_date)->toDateString() : null;
                 if (! $attDate || $attDate < $startStr || $attDate > $endStr) {
+                    return false;
+                }
+                if ($attDate < $employmentStart->toDateString() || $attDate > $employmentEnd->toDateString()) {
                     return false;
                 }
 
@@ -798,7 +977,7 @@ class PayrollGenerationService
 
         $recordedActiveDays = $attendanceDates->toBase()->merge($leaveDates)->unique()->count();
 
-        $isFullPeriod = $employmentStart->lte($start) && $employmentEnd->gte($end);
+        $isFullPeriod = $employmentStart->lte($start->copy()->startOfDay()) && $employmentEnd->gte($end->copy()->startOfDay());
 
         if ($isFullPeriod) {
             $payableDays = $workingDays;
@@ -817,19 +996,316 @@ class PayrollGenerationService
     }
 
     /**
+     * Summarize valid attendance days and Alpha (absent) occurrences within the payroll period.
+     *
+     * @param  list<string>|null  $unrecordedCutoffDates
+     * @return array{
+     *     valid_days: int,
+     *     valid_dates: list<string>,
+     *     alpha_days: int,
+     *     alpha_dates: list<string>,
+     *     has_alpha: bool,
+     *     expected_working_days: int,
+     *     leave_days: int
+     * }
+     */
+    public function summarizeAttendanceForPeriod(
+        Employee $employee,
+        \Carbon\CarbonInterface $start,
+        \Carbon\CarbonInterface $end,
+        ?CompanySetting $setting = null,
+        ?array $unrecordedCutoffDates = null,
+    ): array {
+        $start = Carbon::instance($start);
+        $end = Carbon::instance($end);
+        [$employmentStart, $employmentEnd] = $this->employmentBounds($employee, $start, $end);
+        if ($employmentStart->greaterThan($employmentEnd)) {
+            return [
+                'valid_days' => 0,
+                'valid_dates' => [],
+                'alpha_days' => 0,
+                'alpha_dates' => [],
+                'has_alpha' => false,
+                'expected_working_days' => 0,
+                'leave_days' => 0,
+            ];
+        }
+
+        $isWhitelisted = (bool) ($employee->is_whitelisted ?? false);
+        $workingDaysType = $setting?->working_days_type ?? 'fixed';
+
+        $schedules = $employee->schedules->keyBy(
+            fn ($schedule): string => $schedule->work_date->toDateString()
+        );
+        $attendancesByDate = $employee->attendances
+            ->filter(fn ($att): bool => $att->attendance_date !== null)
+            ->groupBy(fn ($att): string => $att->attendance_date->toDateString());
+
+        $approvedLeaveDates = [];
+        foreach ($employee->leaveRequests->where('status', 'approved') as $leave) {
+            $lStart = Carbon::parse($leave->start_date)->startOfDay()->max($employmentStart->copy()->startOfDay());
+            $lEnd = Carbon::parse($leave->end_date)->startOfDay()->min($employmentEnd->copy()->startOfDay());
+
+            for ($d = $lStart->copy(); $d->lte($lEnd); $d = $d->addDay()) {
+                $approvedLeaveDates[$d->toDateString()] = true;
+            }
+        }
+
+        $cutoffDay = $setting?->attendance_revision_cutoff_day ?? 'end_of_month';
+        $cutoffDate = PayrollCutoffPeriod::isWorkingDaysMode($cutoffDay)
+            ? $end->copy()->endOfDay()
+            : PayrollCutoffPeriod::cutoffDateForMonth($end, $cutoffDay, $setting);
+        $evalEnd = $employmentEnd->copy()->endOfDay()->min($cutoffDate)->min(now());
+
+        $unrecordedLookup = $isWhitelisted
+            ? []
+            : array_flip($unrecordedCutoffDates ?? $this->unrecordedAttendanceCutoffDates($employee, $start, $end, $setting));
+
+        $validDates = [];
+        $alphaDates = [];
+        $expectedWorkingDays = 0;
+        $leaveDays = 0;
+
+        for ($date = $employmentStart->copy(); $date->lte($employmentEnd); $date = $date->addDay()) {
+            $dateStr = $date->toDateString();
+            $schedule = $schedules->get($dateStr);
+            if ($workingDaysType === '6_days') {
+                $isWorkingDay = $schedule ? ! $schedule->is_day_off : ($date->dayOfWeekIso <= 6);
+            } else {
+                $isWorkingDay = $schedule ? ! $schedule->is_day_off : $date->isWeekday();
+            }
+
+            if ($isWorkingDay) {
+                $expectedWorkingDays++;
+            }
+
+            $dayAttendances = $attendancesByDate->get($dateStr, collect());
+            $hasValidAttendance = $dayAttendances->contains(function ($att): bool {
+                if (in_array($att->status, ['present', 'late', 'wfa'], true)) {
+                    return true;
+                }
+
+                return ($att->check_in_at !== null || $att->check_out_at !== null)
+                    && ! in_array($att->status, ['absent', 'on_leave', 'sick'], true);
+            });
+
+            if ($hasValidAttendance) {
+                $validDates[$dateStr] = true;
+
+                continue;
+            }
+
+            $hasLeave = isset($approvedLeaveDates[$dateStr])
+                || $dayAttendances->contains(fn ($att): bool => in_array($att->status, ['on_leave', 'sick'], true));
+            if ($hasLeave) {
+                if ($isWorkingDay) {
+                    $leaveDays++;
+                }
+
+                continue;
+            }
+
+            $hasExplicitAbsent = $dayAttendances->contains(
+                fn ($att): bool => $att->status === 'absent'
+                    && $att->check_in_at === null
+                    && $att->check_out_at === null
+            );
+
+            if (! $isWhitelisted && ($hasExplicitAbsent || isset($unrecordedLookup[$dateStr]))) {
+                $alphaDates[$dateStr] = true;
+
+                continue;
+            }
+
+            if ($isWorkingDay && $isWhitelisted) {
+                $validDates[$dateStr] = true;
+
+                continue;
+            }
+
+            if ($isWorkingDay && $schedule && (bool) $schedule->is_wfa && $date->copy()->startOfDay()->lte($evalEnd)) {
+                $validDates[$dateStr] = true;
+            }
+        }
+
+        if (! $isWhitelisted) {
+            foreach (array_keys($unrecordedLookup) as $missingDate) {
+                if (! isset($validDates[$missingDate])) {
+                    $alphaDates[$missingDate] = true;
+                }
+            }
+        }
+
+        $sortedValidDates = array_keys($validDates);
+        sort($sortedValidDates);
+        $sortedAlphaDates = array_keys($alphaDates);
+        sort($sortedAlphaDates);
+
+        return [
+            'valid_days' => count($sortedValidDates),
+            'valid_dates' => $sortedValidDates,
+            'alpha_days' => count($sortedAlphaDates),
+            'alpha_dates' => $sortedAlphaDates,
+            'has_alpha' => $sortedAlphaDates !== [],
+            'expected_working_days' => $expectedWorkingDays,
+            'leave_days' => $leaveDays,
+        ];
+    }
+
+    /**
+     * Calculate monthly (prorated) and daily allowances for the payroll period.
+     *
+     * @param  array<string, bool>  $validAttendanceDates
+     * @return array{
+     *     breakdown: array<string, float>,
+     *     monthly_basis: array<string, float>,
+     *     daily_breakdown: array<string, float>,
+     *     daily_details: array<string, array{name: string, daily_amount: float, valid_days: int, total: float}>,
+     *     monthly_total_nominal: float,
+     *     total: float
+     * }
+     */
+    private function resolveAllowanceBreakdown(
+        Employee $employee,
+        Carbon $start,
+        Carbon $end,
+        float $prorationFactor,
+        ?CompanySetting $setting,
+        array $validAttendanceDates = [],
+        ?array $earlyLeaveExemptions = null,
+    ): array {
+        $breakdown = [];
+        $monthlyBasis = [];
+        $dailyBreakdown = [];
+        $dailyDetails = [];
+        $monthlyTotalNominal = 0.0;
+
+        [$employmentStart, $employmentEnd] = $this->employmentBounds($employee, $start, $end);
+
+        $halfPayDates = [];
+        if ($setting?->daily_allowance_half_pay_enabled) {
+            $earlyLeaveExemptions ??= app(QuotaEarlyLeaveService::class)->exemptionsForPeriod((int) $employee->user_id, (int) $employee->id, $employmentStart->toDateString(), $employmentEnd->toDateString());
+            $attendances = \App\Models\EmployeeAttendance::forAccount((int) $employee->user_id)
+                ->where('employee_id', $employee->id)
+                ->where('is_backup', false)
+                ->whereBetween('attendance_date', [$employmentStart->toDateString(), $employmentEnd->toDateString()])
+                ->get(['attendance_date', 'late_minutes', 'early_leave_minutes']);
+            foreach ($attendances as $attendance) {
+                $earlyExempt = $earlyLeaveExemptions[$attendance->attendance_date->toDateString()] ?? 0;
+                if ((float) $attendance->late_minutes > (float) $setting->daily_allowance_late_hours * 60
+                    || max(0, (float) $attendance->early_leave_minutes - $earlyExempt) > (float) $setting->daily_allowance_early_hours * 60) {
+                    $halfPayDates[$attendance->attendance_date->toDateString()] = true;
+                }
+            }
+        }
+        $halfPayNames = array_map(fn ($name) => mb_strtolower(trim($name)), $setting?->daily_allowance_half_pay_names ?? ['Tunjangan Makan', 'Tunjangan Transport']);
+
+        foreach ($employee->allowances as $allowance) {
+            $name = (string) $allowance->name;
+            $nominal = (float) $allowance->amount;
+            $calcType = EmployeeAllowance::normalizeCalculationType($allowance->calculation_type);
+
+            if ($calcType === 'daily') {
+                $days = $this->eligibleDailyAllowanceDays(
+                    $allowance,
+                    $employmentStart,
+                    $employmentEnd,
+                    $validAttendanceDates,
+                );
+                $halfDays = [];
+                if ($nominal > 0 && in_array(mb_strtolower(trim($name)), $halfPayNames, true)) {
+                    foreach (array_keys($halfPayDates) as $date) {
+                        if (isset($validAttendanceDates[$date]) && $this->eligibleDailyAllowanceDays($allowance, $employmentStart, $employmentEnd, [$date => true]) > 0) {
+                            $halfDays[] = $date;
+                        }
+                    }
+                }
+                $computed = round($nominal * $days, 2);
+                $dailyBreakdown[$name] = round(($dailyBreakdown[$name] ?? 0.0) + $computed, 2);
+                $breakdown[$name] = round(($breakdown[$name] ?? 0.0) + $computed, 2);
+                $dailyDetails[$name] = [
+                    'name' => $name,
+                    'daily_amount' => isset($dailyDetails[$name])
+                        ? round((float) $dailyDetails[$name]['daily_amount'] + $nominal, 2)
+                        : round($nominal, 2),
+                    'valid_days' => $days,
+                    ...($halfDays !== [] || ! empty($dailyDetails[$name]['half_pay_dates']) ? [
+                        'half_pay_dates' => array_values(array_unique(array_merge($dailyDetails[$name]['half_pay_dates'] ?? [], $halfDays))),
+                        'half_pay_deduction' => round((float) ($dailyDetails[$name]['half_pay_deduction'] ?? 0) + $nominal * count($halfDays) * 0.5, 2),
+                    ] : []),
+                    'total' => $dailyBreakdown[$name],
+                ];
+
+                continue;
+            }
+
+            $monthlyTotalNominal += $nominal;
+            $monthlyBasis[$name] = round(($monthlyBasis[$name] ?? 0.0) + $nominal, 2);
+            $breakdown[$name] = round(($breakdown[$name] ?? 0.0) + ($nominal * $prorationFactor), 2);
+        }
+
+        ksort($breakdown);
+        ksort($monthlyBasis);
+        ksort($dailyBreakdown);
+        ksort($dailyDetails);
+
+        return [
+            'breakdown' => $breakdown,
+            'monthly_basis' => $monthlyBasis,
+            'daily_breakdown' => $dailyBreakdown,
+            'daily_details' => $dailyDetails,
+            'monthly_total_nominal' => round($monthlyTotalNominal, 2),
+            'total' => round(array_sum($breakdown), 2),
+        ];
+    }
+
+    /**
+     * Count valid attendance days within the allowance effective bounds and employee tenure bounds.
+     *
+     * @param  array<string, bool>  $validAttendanceDates
+     */
+    private function eligibleDailyAllowanceDays(
+        EmployeeAllowance $allowance,
+        Carbon $employmentStart,
+        Carbon $employmentEnd,
+        array $validAttendanceDates,
+    ): int {
+        $rangeStart = $allowance->effective_start_date
+            ? $employmentStart->copy()->max(Carbon::parse($allowance->effective_start_date)->startOfDay())
+            : $employmentStart->copy();
+        $rangeEnd = $allowance->effective_end_date
+            ? $employmentEnd->copy()->min(Carbon::parse($allowance->effective_end_date)->startOfDay())
+            : $employmentEnd->copy();
+
+        if ($rangeStart->greaterThan($rangeEnd)) {
+            return 0;
+        }
+
+        $startStr = $rangeStart->toDateString();
+        $endStr = $rangeEnd->toDateString();
+        $eligibleDays = 0;
+
+        foreach (array_keys($validAttendanceDates) as $dateStr) {
+            if ($dateStr >= $startStr && $dateStr <= $endStr) {
+                $eligibleDays++;
+            }
+        }
+
+        return $eligibleDays;
+    }
+
+    /**
      * @return Collection<int, array<string, mixed>>
      */
     private function thrItems(int $ownerId, PayrollRun $run, Carbon $ref): Collection
     {
-        $companySetting = CompanySetting::query()->withoutGlobalScopes()->where('user_id', $ownerId)->first();
-        $employees = Employee::query()
-            ->withoutGlobalScopes()
-            ->where('user_id', $ownerId)
+        $companySetting = CompanySetting::forAccount($ownerId)->first();
+        $employees = Employee::forAccount($ownerId)
             ->where('is_active', true)
             ->whereIn('employment_status', ['active', 'probation', 'on_leave'])
             ->whereNotNull('hire_date')
             ->orderBy('first_name')->orderBy('last_name')
-            ->with(['subCompany' => fn ($q) => $q->withoutGlobalScopes()->where('user_id', $ownerId)])
+            ->with(['subCompany' => fn ($q) => $q->forAccount($ownerId)])
             ->get(['id', 'hire_date', 'base_salary', 'user_id', 'sub_company_id']);
 
         return $employees->map(function (Employee $employee) use ($ownerId, $run, $ref, $companySetting): array {
@@ -887,9 +1363,7 @@ class PayrollGenerationService
 
     private function deductionTotal(int $ownerId, Employee $employee, Carbon $start, Carbon $end, string $type): float
     {
-        return round((float) EmployeeDeduction::query()
-            ->withoutGlobalScopes()
-            ->where('user_id', $ownerId)
+        return round((float) EmployeeDeduction::forAccount($ownerId)
             ->where('employee_id', $employee->id)
             ->where('type', $type)
             ->whereBetween('deduction_date', [$start->toDateString(), $end->toDateString()])
@@ -907,13 +1381,172 @@ class PayrollGenerationService
         return floor($actualHours / $threshold) * 8;
     }
 
+    /**
+     * Collect dates in period explicitly tagged as a public holiday for this employee's religion.
+     *
+     * @param  Collection<string, Collection<int, PublicHoliday>>|null  $religiousHolidaysByDate
+     * @return array<string, true>
+     */
+    private function qualifyingReligiousHolidayDates(Employee $employee, ?Collection $religiousHolidaysByDate): array
+    {
+        if (! $religiousHolidaysByDate || $religiousHolidaysByDate->isEmpty()) {
+            return [];
+        }
+
+        $matchedDates = [];
+        foreach ($religiousHolidaysByDate as $dateStr => $holidays) {
+            if ($holidays->contains(fn (PublicHoliday $holiday): bool => $holiday->matchesEmployeeReligion($employee))) {
+                $matchedDates[$dateStr] = true;
+            }
+        }
+
+        return $matchedDates;
+    }
+
+    /**
+     * Compute payable overtime hours and regular overtime nominal (formula, fixed, or minute_tiered).
+     *
+     * @param  array<string, true>  $qualifyingHolidayDates
+     * @return array{0: float, 1: float}
+     */
+    private function calculateRegularOvertime(
+        Employee $employee,
+        array $qualifyingHolidayDates,
+        ?CompanySetting $setting,
+        float $monthlyBaseSalary,
+        bool $isDailyWorker,
+        float $dailyWage,
+        int $activeWorkingDays,
+        array $nationalHolidayDates = [],
+    ): array {
+        $scheduledScheme = \App\Support\ScheduledPayrollRules::enabled($setting, $employee);
+        $setting = \App\Support\EmployeeOvertimeRules::effectiveSetting($setting, $employee);
+        $entries = [];
+        $coveredDates = [];
+
+        foreach ($employee->overtimeRequests->where('is_event', false) as $ot) {
+            $dateStr = $ot->work_date?->toDateString();
+            if ($scheduledScheme && isset($nationalHolidayDates[$dateStr]) && str_starts_with((string) $ot->reason, 'Lembur masuk hari libur keagamaan')) {
+                continue;
+            }
+            if ($dateStr) {
+                $coveredDates[$dateStr] = true;
+            }
+
+            $hours = (float) $ot->total_hours;
+            $minutes = $this->resolveOvertimeRequestMinutes($ot);
+            if ($minutes > 0 || $hours > 0) {
+                $entries[] = [
+                    'date' => $dateStr,
+                    'hours' => $hours,
+                    'minutes' => $minutes,
+                ];
+            }
+        }
+
+        // Synthesize worked duration for qualifying religious holidays not already captured in OvertimeRequest.
+        if ($qualifyingHolidayDates !== []) {
+            foreach ($employee->attendances as $att) {
+                $attDate = $att->attendance_date?->toDateString();
+                if (! $attDate || ! isset($qualifyingHolidayDates[$attDate]) || isset($coveredDates[$attDate])) {
+                    continue;
+                }
+                if (! in_array($att->status, ['present', 'late', 'wfa'], true) || empty($att->check_in_at) || empty($att->check_out_at)) {
+                    continue;
+                }
+
+                $checkIn = Carbon::parse($att->check_in_at);
+                $checkOut = Carbon::parse($att->check_out_at);
+                $workedMinutes = (int) $checkIn->diffInMinutes($checkOut);
+                if ($workedMinutes <= 0) {
+                    continue;
+                }
+
+                $coveredDates[$attDate] = true;
+                $entries[] = [
+                    'hours' => round($workedMinutes / 60, 2),
+                    'minutes' => $workedMinutes,
+                ];
+            }
+        }
+
+        if ($entries === []) {
+            return [0.0, 0.0];
+        }
+
+        if ($scheduledScheme) {
+            $entries = \App\Support\ScheduledPayrollRules::overtimeEntries($entries);
+            if (! $employee->override_overtime) {
+                $hours = array_sum(array_column($entries, 'hours'));
+
+                return [$hours, round($hours * \App\Support\ScheduledPayrollRules::hourlyRate($monthlyBaseSalary), 2)];
+            }
+        }
+        $actualHours = round(collect($entries)->sum('hours'), 2);
+        $calculationMode = (string) ($setting?->overtime_calculation_mode ?? 'hourly');
+        $rateType = (string) ($setting?->overtime_rate_type ?? 'formula');
+
+        if ($calculationMode === 'minute_tiered' || $rateType === 'minute_tiered') {
+            $tiers = (array) ($setting?->overtime_minute_tiers ?? []);
+            $pay = 0.0;
+            foreach ($entries as $entry) {
+                $pay += TieredMinuteCalculator::calculate((int) $entry['minutes'], $tiers, allowZeroFallback: false);
+            }
+
+            return [$actualHours, round($pay, 2)];
+        }
+
+        $overtimeHours = $scheduledScheme ? $actualHours : $this->payableOvertimeHours($actualHours, $setting);
+        if ($overtimeHours <= 0) {
+            return [$overtimeHours, 0.0];
+        }
+
+        if ($rateType === 'fixed' && ($employee->override_overtime || (float) ($setting?->overtime_fixed_rate_per_hour ?? 0) > 0)) {
+            return [$overtimeHours, round($overtimeHours * (float) $setting->overtime_fixed_rate_per_hour, 2)];
+        }
+
+        $effectiveMonthlyBase = $monthlyBaseSalary > 0
+            ? $monthlyBaseSalary
+            : ($isDailyWorker ? ($dailyWage * $activeWorkingDays) : 0.0);
+        $hourlyRate = $effectiveMonthlyBase / max((int) ($setting?->overtime_hour_divisor ?? 173), 1);
+        $multiplierHour1 = (float) ($setting?->overtime_multiplier_hour1 ?? 1.5);
+        $multiplierSubsequent = (float) ($setting?->overtime_multiplier_subsequent ?? 2.0);
+        $firstHour = min($overtimeHours, 1.0);
+        $remainingHours = max($overtimeHours - 1.0, 0.0);
+
+        return [
+            $overtimeHours,
+            round(($firstHour * $multiplierHour1 + $remainingHours * $multiplierSubsequent) * $hourlyRate, 2),
+        ];
+    }
+
+    private function resolveOvertimeRequestMinutes(\App\Models\OvertimeRequest $ot): int
+    {
+        if (! empty($ot->start_time) && ! empty($ot->end_time)) {
+            $start = Carbon::parse($ot->start_time);
+            $end = Carbon::parse($ot->end_time);
+            if ($end->lte($start)) {
+                $end->addDay();
+            }
+
+            return max(0, (int) $start->diffInMinutes($end) - (int) ($ot->break_minutes ?? 0));
+        }
+
+        return max(0, (int) round((float) $ot->total_hours * 60));
+    }
+
     private function unpaidLeaveDays(Employee $employee, Carbon $start, Carbon $end): int
     {
+        [$employmentStart, $employmentEnd] = $this->employmentBounds($employee, $start, $end);
+        if ($employmentStart->greaterThan($employmentEnd)) {
+            return 0;
+        }
+
         return $employee->leaveRequests
             ->where('leave_type', 'unpaid')
-            ->sum(function ($leave) use ($start, $end): int {
-                $leaveStart = Carbon::parse($leave->start_date)->max($start);
-                $leaveEnd = Carbon::parse($leave->end_date)->min($end);
+            ->sum(function ($leave) use ($employmentStart, $employmentEnd): int {
+                $leaveStart = Carbon::parse($leave->start_date)->startOfDay()->max($employmentStart);
+                $leaveEnd = Carbon::parse($leave->end_date)->startOfDay()->min($employmentEnd);
 
                 return $leaveStart->greaterThan($leaveEnd) ? 0 : (int) ($leaveStart->diffInDays($leaveEnd) + 1);
             });
@@ -929,14 +1562,19 @@ class PayrollGenerationService
      */
     private function unrecordedAttendanceCutoffDates(Employee $employee, Carbon $start, Carbon $end, ?CompanySetting $setting): array
     {
-        if (! (bool) ($setting?->unrecorded_cutoff_penalty_enabled ?? false)) {
+        if (! (bool) ($setting?->unrecorded_cutoff_penalty_enabled ?? false) || (bool) ($employee->is_whitelisted ?? false)) {
+            return [];
+        }
+
+        [$employmentStart, $employmentEnd] = $this->employmentBounds($employee, $start, $end);
+        if ($employmentStart->greaterThan($employmentEnd)) {
             return [];
         }
 
         $cutoffDay = $setting->attendance_revision_cutoff_day ?? 'end_of_month';
-        $cutoffDate = $cutoffDay === 'end_of_month'
+        $cutoffDate = PayrollCutoffPeriod::isWorkingDaysMode($cutoffDay)
             ? $end->copy()->endOfDay()
-            : $end->copy()->day(min((int) $cutoffDay, $end->daysInMonth))->endOfDay();
+            : PayrollCutoffPeriod::cutoffDateForMonth($end, $cutoffDay, $setting);
 
         $schedules = $employee->schedules->keyBy(
             fn ($schedule): string => $schedule->work_date->toDateString()
@@ -947,10 +1585,14 @@ class PayrollGenerationService
         $approvedLeaves = $employee->leaveRequests;
 
         $missingDates = [];
-        $evalEnd = $end->copy()->min(now());
+        $evalEnd = $employmentEnd->copy()->endOfDay()->min(now());
+        if ($employmentStart->greaterThan($evalEnd)) {
+            return [];
+        }
+
         $workingDaysType = $setting?->working_days_type ?? 'fixed';
 
-        for ($date = $start->copy(); $date->lte($evalEnd); $date = $date->addDay()) {
+        for ($date = $employmentStart->copy(); $date->lte($evalEnd); $date = $date->addDay()) {
             if ($date->greaterThan($cutoffDate)) {
                 break;
             }
@@ -973,7 +1615,7 @@ class PayrollGenerationService
             }
 
             $attendance = $attendances->get($dateStr);
-            if ($attendance && ($attendance->check_in_at !== null || in_array($attendance->status, ['present', 'late', 'on_leave', 'wfa'], true))) {
+            if ($attendance && ($attendance->check_in_at !== null || $attendance->check_out_at !== null || in_array($attendance->status, ['present', 'late', 'on_leave', 'wfa'], true))) {
                 continue;
             }
 

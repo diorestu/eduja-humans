@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Hris;
 
+use App\Http\Requests\Hris\Concerns\HasOvertimeOverrideValidation;
+use App\Http\Requests\Hris\Concerns\HasPenaltyOverrideValidation;
 use App\Models\Employee;
 use App\Models\Position;
 use App\Support\FixedAllowanceAmount;
@@ -12,6 +14,8 @@ use Illuminate\Validation\Rule;
 
 class StoreEmployeeRequest extends FormRequest
 {
+    use HasOvertimeOverrideValidation, HasPenaltyOverrideValidation;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -89,6 +93,9 @@ class StoreEmployeeRequest extends FormRequest
                     }
 
                     $allowance['amount'] = FixedAllowanceAmount::normalize($allowance['amount'] ?? null);
+                    $allowance['calculation_type'] = \App\Models\EmployeeAllowance::normalizeCalculationType(
+                        isset($allowance['calculation_type']) ? (string) $allowance['calculation_type'] : null
+                    );
 
                     return $allowance;
                 })
@@ -111,6 +118,8 @@ class StoreEmployeeRequest extends FormRequest
                 $normalizedPayload['ptkp_category'] = 'TK/0';
             }
         }
+
+        $this->preparePenaltyOverrideInputs($normalizedPayload);
 
         if ($normalizedPayload !== []) {
             $this->merge($normalizedPayload);
@@ -199,6 +208,7 @@ class StoreEmployeeRequest extends FormRequest
             'attendance_location_ids' => ['nullable', 'array', 'max:20'],
             'attendance_location_ids.*' => ['string', 'max:100'],
             'is_wfa' => ['sometimes', 'boolean'],
+            'is_whitelisted' => ['sometimes', 'boolean'],
             'timezone' => ['nullable', Rule::in(array_keys(Employee::TIMEZONES))],
             'position_id' => [
                 'required',
@@ -236,6 +246,7 @@ class StoreEmployeeRequest extends FormRequest
             'fixed_allowances' => ['nullable', 'array', 'max:20'],
             'fixed_allowances.*.name' => ['required', 'string', 'max:100'],
             'fixed_allowances.*.amount' => ['required', 'numeric', 'min:0', 'max:'.FixedAllowanceAmount::MAX],
+            'fixed_allowances.*.calculation_type' => ['nullable', Rule::in(\App\Models\EmployeeAllowance::CALCULATION_TYPES)],
             'address' => ['nullable', 'string', 'max:500'],
             'domicile_address' => ['nullable', 'string', 'max:500'],
             'family_card_number' => ['nullable', 'string', 'max:32'],
@@ -256,6 +267,9 @@ class StoreEmployeeRequest extends FormRequest
             'private_insurance_enabled' => ['sometimes', 'boolean'],
             'private_insurance_name' => ['nullable', 'string', 'max:100'],
             'private_insurance_nominal' => ['nullable', 'numeric', 'min:0'],
+            'company_saving_initial_balance' => ['nullable', 'numeric', 'min:0'],
+            ...$this->penaltyOverrideRules(),
+            ...$this->overtimeOverrideRules(),
             'sim_a_number' => ['nullable', 'string', 'max:32'],
             'sim_b_number' => ['nullable', 'string', 'max:32'],
             'sim_c_number' => ['nullable', 'string', 'max:32'],

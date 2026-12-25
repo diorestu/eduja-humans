@@ -54,6 +54,7 @@ type OvertimeRow = {
     division_name: string | null;
     position_name: string | null;
     work_date: string;
+    shift_name: string | null;
     start_time: string;
     end_time: string;
     break_minutes: number;
@@ -85,6 +86,23 @@ const badgeVariant = (status: string) =>
         : status === 'rejected'
           ? 'destructive'
           : 'secondary';
+
+function formatDurationHours(totalHours: number | string): string {
+    const totalMinutes = Math.round(Number(totalHours) * 60);
+    if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) {
+        return '0 menit';
+    }
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours > 0 && minutes > 0) {
+        return `${hours} jam ${minutes} menit`;
+    }
+    if (hours > 0) {
+        return `${hours} jam`;
+    }
+
+    return `${minutes} menit`;
+}
 
 export default function OvertimeApprovalPage() {
     const { overtimes, employees, filters, statusOptions, stats } =
@@ -494,14 +512,21 @@ export default function OvertimeApprovalPage() {
                                                         .join(' • ') || '-'}
                                                 </div>
                                             </td>
-                                            <td className="px-3 py-3 font-medium">
-                                                {formatLongDate(row.work_date)}
+                                             <td className="px-3 py-3 font-medium">
+                                                <div>{formatLongDate(row.work_date)}</div>
+                                                {row.shift_name && (
+                                                    <div className="mt-1">
+                                                        <Badge variant="outline" className="text-[11px]">
+                                                            {row.shift_name}
+                                                        </Badge>
+                                                    </div>
+                                                )}
                                             </td>
                                             <td className="px-3 py-3">
                                                 {row.start_time} -{' '}
                                                 {row.end_time}
                                                 <div className="text-xs text-muted-foreground">
-                                                    {row.total_hours} jam, break{' '}
+                                                    {formatDurationHours(row.total_hours)}, break{' '}
                                                     {row.break_minutes} menit
                                                 </div>
                                             </td>
@@ -576,7 +601,7 @@ export default function OvertimeApprovalPage() {
                             Apakah Anda yakin ingin menyetujui pengajuan lembur untuk{' '}
                             <strong>{approveConfirmRow.employee_label}</strong> pada tanggal{' '}
                             <strong>{formatLongDate(approveConfirmRow.work_date)}</strong>{' '}
-                            ({approveConfirmRow.start_time} - {approveConfirmRow.end_time}, {approveConfirmRow.total_hours} jam)?
+                            ({approveConfirmRow.start_time} - {approveConfirmRow.end_time}, {formatDurationHours(approveConfirmRow.total_hours)})?
                         </span>
                     ) : undefined
                 }
@@ -661,9 +686,11 @@ export default function OvertimeApprovalPage() {
                                 <strong>Tanggal:</strong> {formatLongDate(detailRow.work_date)}
                             </p>
                             <p>
+                                <strong>Shift:</strong> {detailRow.shift_name ?? '-'}
+                            </p>
+                            <p>
                                 <strong>Jam:</strong> {detailRow.start_time} -{' '}
-                                {detailRow.end_time} ({detailRow.total_hours}{' '}
-                                jam)
+                                {detailRow.end_time} ({formatDurationHours(detailRow.total_hours)})
                             </p>
                             <p className="whitespace-pre-line">
                                 <strong>Alasan:</strong>{' '}

@@ -26,6 +26,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -55,6 +56,36 @@ class DashboardController extends Controller
             'outsourcing_sub_company_id' => ['nullable', 'integer', Rule::exists('sub_companies', 'id')->where('user_id', $ownerId)],
         ]);
 
+        $filters = array_replace([
+            'period' => null, 'period_type' => null, 'range' => 'this_week',
+            'outsourcing_period' => null, 'outsourcing_sub_company_id' => null,
+        ], $validated);
+        $key = 'dashboard:snapshot:v1:'.hash('sha256', json_encode([
+            $ownerId, $user->id, $user->role, $user->permissions, $user->client_sub_company_id,
+            app()->getLocale(), config('app.timezone'), now()->toDateString(), $filters,
+        ], JSON_THROW_ON_ERROR));
+        $snapshot = Cache::remember($key, 3 * 60 * 60, function () use ($ownerId, $filters): array {
+            $props = $this->dashboardData($ownerId, $filters);
+            $generatedAt = now();
+
+            return [
+                'props' => $props,
+                'generated_at' => $generatedAt->toIso8601String(),
+                'expires_at' => $generatedAt->copy()->addHours(3)->toIso8601String(),
+            ];
+        });
+
+        return Inertia::render('dashboard', [
+            ...$snapshot['props'],
+            'dashboardCache' => [
+                'generated_at' => $snapshot['generated_at'],
+                'expires_at' => $snapshot['expires_at'],
+            ],
+        ]);
+    }
+
+    private function dashboardData(int $ownerId, array $validated): array
+    {
         $periodInfo = $this->resolvePeriodInfo(
             $ownerId,
             $validated['period'] ?? null,
@@ -186,7 +217,7 @@ class DashboardController extends Controller
             ];
         });
 
-        return Inertia::render('dashboard', [
+        return [
             'filters' => [
                 'period' => $period,
                 'period_type' => $periodInfo['type'],
@@ -235,8 +266,9 @@ class DashboardController extends Controller
                 'reimburse_by_category' => $this->reimburseByCategoryData($ownerId, $periodInfo),
                 'reimburse_by_division' => $this->reimburseByDivisionData($ownerId, $periodInfo),
                 'resign_reasons' => $this->resignReasonsData($ownerId, $periodInfo),
+                'employment_composition' => $this->employmentCompositionData($ownerId, $today),
             ],
-        ]);
+        ];
     }
 
     private function outsourcingSummary(
@@ -1175,6 +1207,14 @@ class DashboardController extends Controller
     private function insuranceBurnrateSummary(int $ownerId, Carbon|array $periodDate): array
     {
         $months = $this->resolveTrendMonths($periodDate);
+        $bpjsSetting = \App\Models\CompanySetting::forAccount($ownerId)->first([
+            'bpjs_jkk_rate',
+            'bpjs_kesehatan_wage_cap',
+            'bpjs_jp_wage_cap',
+        ]);
+        $kesWageCap = (float) ($bpjsSetting?->bpjs_kesehatan_wage_cap ?? 12_000_000);
+        $jpWageCap = (float) ($bpjsSetting?->bpjs_jp_wage_cap ?? 11_086_300);
+        $jkkRateDecimal = (float) ($bpjsSetting?->bpjs_jkk_rate ?? 0.240) / 100;
 
         $allRuns = PayrollRun::query()
             ->where('user_id', $ownerId)
@@ -1188,7 +1228,7 @@ class DashboardController extends Controller
             ->get()
             ->groupBy('period');
 
-        $trend = $months->map(function (Carbon $m) use ($allRuns): array {
+        $trend = $months->map(function (Carbon $m) use ($allRuns, $kesWageCap, $jpWageCap, $jkkRateDecimal): array {
             $p = $m->format('Y-m');
             $runs = $allRuns->get($p, collect());
             $items = $runs->flatMap->items;
@@ -1211,8 +1251,8 @@ class DashboardController extends Controller
                     $bpjsTk = 0.0;
                     foreach ($items as $it) {
                         $base = (float) $it->base_salary;
-                        $bpjsKes += min($base, 12_000_000) * 0.04;
-                        $bpjsTk += ($base * 0.0424) + (min($base, 10_042_300) * 0.02);
+                        $bpjsKes += min($base, $kesWageCap) * 0.04;
+                        $bpjsTk += ($base * (0.037 + 0.003 + $jkkRateDecimal)) + (min($base, $jpWageCap) * 0.02);
                     }
                     $privateIns = 0.0;
                     $totalIns = $bpjsKes + $bpjsTk;
@@ -1834,30 +1874,11 @@ class DashboardController extends Controller
     private function resolvePeriodDates(int $ownerId, string $period): array
     {
         $setting = CompanySetting::query()->where('user_id', $ownerId)->first();
-        $cutoffDay = $setting?->payroll_cutoff_day ?? 'end_of_month';
-        $periodDate = Carbon::createFromFormat('Y-m-d', $period.'-01');
 
-        if ($cutoffDay === 'end_of_month' || $cutoffDay === '' || ! is_numeric($cutoffDay)) {
-            return [
-                $periodDate->copy()->startOfMonth(),
-                $periodDate->copy()->endOfMonth(),
-            ];
-        }
-
-        $day = (int) $cutoffDay;
-        $end = $periodDate->copy()->day(min($day, $periodDate->daysInMonth))->endOfDay();
-        $prevMonth = $periodDate->copy()->subMonthNoOverflow();
-        $startDaySetting = $setting?->payroll_period_start_day;
-
-        if ($startDaySetting !== null && is_numeric($startDaySetting)) {
-            $startDay = min((int) $startDaySetting, $prevMonth->daysInMonth);
-            $start = $prevMonth->copy()->day($startDay)->startOfDay();
-        } else {
-            $prevCutoff = $prevMonth->copy()->day(min($day, $prevMonth->daysInMonth));
-            $start = $prevCutoff->copy()->addDay()->startOfDay();
-        }
-
-        return [$start, $end];
+        return \App\Support\PayrollCutoffPeriod::resolvePeriodDatesForSetting(
+            $period,
+            $setting,
+        );
     }
 
     /**
@@ -2171,6 +2192,127 @@ class DashboardController extends Controller
         return [
             'total' => $total,
             'reasons' => $reasons,
+        ];
+    }
+
+    /**
+     * Compute active employee composition by employment type, tenure buckets, and expiring PKWT counts.
+     *
+     * @return array{
+     *     total_active: int,
+     *     types: list<array{key: string, label: string, count: int, percentage: float, color: string}>,
+     *     tenure_buckets: list<array{key: string, label: string, count: int, percentage: float, color: string}>,
+     *     expiring_contracts: array{days_30: int, days_60: int, days_90: int}
+     * }
+     */
+    private function employmentCompositionData(int $ownerId, Carbon $today): array
+    {
+        $employees = Employee::query()
+            ->where('user_id', $ownerId)
+            ->active()
+            ->get(['id', 'employment_type', 'hire_date', 'contract_end_date']);
+
+        $total = $employees->count();
+
+        $typeMeta = [
+            'PKWTT' => ['label' => 'Tetap (PKWTT)', 'color' => '#0d9488'],
+            'PKWT' => ['label' => 'Kontrak (PKWT)', 'color' => '#2563eb'],
+            'DW' => ['label' => 'Harian Lepas (DW)', 'color' => '#f59e0b'],
+            'FL' => ['label' => 'Freelance (FL)', 'color' => '#8b5cf6'],
+            'OS' => ['label' => 'Outsourcing (OS)', 'color' => '#64748b'],
+            'OTHER' => ['label' => 'Belum Diatur', 'color' => '#cbd5e1'],
+        ];
+
+        $typeCounts = array_fill_keys(array_keys($typeMeta), 0);
+
+        $tenureMeta = [
+            'lt_1y' => ['label' => '< 1 tahun', 'color' => '#38bdf8'],
+            '1_3y' => ['label' => '1 – 3 tahun', 'color' => '#0d9488'],
+            '3_5y' => ['label' => '3 – 5 tahun', 'color' => '#6366f1'],
+            'gt_5y' => ['label' => '> 5 tahun', 'color' => '#0f766e'],
+            'unknown' => ['label' => 'Tanggal masuk kosong', 'color' => '#cbd5e1'],
+        ];
+        $tenureCounts = array_fill_keys(array_keys($tenureMeta), 0);
+
+        $exp30 = 0;
+        $exp60 = 0;
+        $exp90 = 0;
+
+        foreach ($employees as $employee) {
+            $typeKey = strtoupper(trim((string) ($employee->employment_type ?? '')));
+            if (! array_key_exists($typeKey, $typeMeta)) {
+                $typeKey = 'OTHER';
+            }
+            $typeCounts[$typeKey]++;
+
+            if ($employee->hire_date) {
+                $months = $employee->hire_date->diffInMonths($today);
+                if ($employee->hire_date->greaterThan($today) || $months < 12) {
+                    $tenureCounts['lt_1y']++;
+                } elseif ($months < 36) {
+                    $tenureCounts['1_3y']++;
+                } elseif ($months < 60) {
+                    $tenureCounts['3_5y']++;
+                } else {
+                    $tenureCounts['gt_5y']++;
+                }
+            } else {
+                $tenureCounts['unknown']++;
+            }
+
+            if ($typeKey === 'PKWT' && $employee->contract_end_date) {
+                $daysLeft = $today->diffInDays($employee->contract_end_date, false);
+                if ($daysLeft >= 0 && $daysLeft <= 30) {
+                    $exp30++;
+                }
+                if ($daysLeft >= 0 && $daysLeft <= 60) {
+                    $exp60++;
+                }
+                if ($daysLeft >= 0 && $daysLeft <= 90) {
+                    $exp90++;
+                }
+            }
+        }
+
+        $types = [];
+        foreach ($typeMeta as $key => $meta) {
+            $count = $typeCounts[$key];
+            if ($key === 'OTHER' && $count === 0) {
+                continue;
+            }
+            $types[] = [
+                'key' => $key,
+                'label' => $meta['label'],
+                'count' => $count,
+                'percentage' => $total > 0 ? round(($count / $total) * 100, 1) : 0.0,
+                'color' => $meta['color'],
+            ];
+        }
+
+        $tenureBuckets = [];
+        foreach ($tenureMeta as $key => $meta) {
+            $count = $tenureCounts[$key];
+            if ($key === 'unknown' && $count === 0) {
+                continue;
+            }
+            $tenureBuckets[] = [
+                'key' => $key,
+                'label' => $meta['label'],
+                'count' => $count,
+                'percentage' => $total > 0 ? round(($count / $total) * 100, 1) : 0.0,
+                'color' => $meta['color'],
+            ];
+        }
+
+        return [
+            'total_active' => $total,
+            'types' => $types,
+            'tenure_buckets' => $tenureBuckets,
+            'expiring_contracts' => [
+                'days_30' => $exp30,
+                'days_60' => $exp60,
+                'days_90' => $exp90,
+            ],
         ];
     }
 }

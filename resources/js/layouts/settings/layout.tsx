@@ -2,11 +2,13 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     Building2,
     CalendarCheck,
+    CalendarDays,
+    Clock,
+    Key,
     KeyRound,
-    MessageSquare,
     Palette,
+    Scale,
     ShieldCheck,
-    SlidersHorizontal,
     Users,
     WalletCards,
 } from 'lucide-react';
@@ -35,37 +37,6 @@ type SettingsNavGroup = {
 
 const settingsNavGroups: SettingsNavGroup[] = [
     {
-        title: 'Operasional & Kebijakan HR',
-        items: [
-            {
-                title: 'Pengaturan Absensi',
-                href: '/settings/attendance',
-                icon: CalendarCheck,
-            },
-            {
-                title: 'Pengaturan Payroll & Lembur',
-                href: '/settings/payroll',
-                icon: WalletCards,
-            },
-            {
-                title: 'Pengaturan Approval',
-                href: '/hris/approval-settings',
-                icon: SlidersHorizontal,
-            },
-            {
-                title: 'Pengguna & Hak Akses',
-                href: '/settings/users',
-                icon: Users,
-                requiresManageSubUsers: true,
-            },
-            {
-                title: 'WhatsApp Gateway',
-                href: '/settings/whatsapp',
-                icon: MessageSquare,
-            },
-        ],
-    },
-    {
         title: 'Akun & Preferensi',
         items: [
             {
@@ -87,6 +58,54 @@ const settingsNavGroups: SettingsNavGroup[] = [
                 title: 'Tema & Tampilan',
                 href: toUrl(editAppearance()),
                 icon: Palette,
+            },
+        ],
+    },
+    {
+        title: 'Kehadiran & Lembur',
+        items: [
+            {
+                title: 'Pengaturan Absensi',
+                href: '/settings/attendance',
+                icon: CalendarCheck,
+            },
+            {
+                title: 'Pengaturan Cuti',
+                href: '/settings/leave',
+                icon: CalendarDays,
+            },
+            {
+                title: 'Pengaturan Lembur',
+                href: '/settings/overtime',
+                icon: Clock,
+            },
+        ],
+    },
+    {
+        title: 'Payroll & Operasional',
+        items: [
+            { title: 'Dinas & Benefit', href: '/settings/travel-benefits', icon: WalletCards },
+            {
+                title: 'Pengaturan Payroll',
+                href: '/settings/payroll',
+                icon: WalletCards,
+            },
+            {
+                title: 'Kepatuhan & Regulasi',
+                href: '/settings/compliance',
+                icon: Scale,
+            },
+            {
+                title: 'API Keys (Integrasi)',
+                href: '/settings/api-keys',
+                icon: Key,
+                requiresManageSubUsers: true,
+            },
+            {
+                title: 'Pengguna & Hak Akses',
+                href: '/settings/users',
+                icon: Users,
+                requiresManageSubUsers: true,
             },
         ],
     },

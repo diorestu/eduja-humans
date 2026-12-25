@@ -281,29 +281,37 @@
                         <h2 class="panel-title">Deduction & Tax</h2>
                         <table class="money-table">
                             <tbody>
+                                @if ((float) ($slip->pph21_deduction ?? 0) < 0)
+                                    <tr>
+                                        <td>Pengembalian PPh21</td>
+                                        <td>Rp {{ number_format(abs((float) $slip->pph21_deduction), 0, ',', '.') }}</td>
+                                    </tr>
+                                @endif
                                 @if ((float) ($slip->pph21_deduction ?? 0) > 0 && ! in_array($slip->pph21_method, ['gross_up', 'ter_bulanan_gross_up'], true))
                                     <tr>
                                         <td>PPh21</td>
                                         <td>(Rp {{ number_format((float) $slip->pph21_deduction, 0, ',', '.') }})</td>
                                     </tr>
                                 @endif
-                                @if ((float) ($slip->bpjs_kesehatan_employee ?? 0) > 0)
-                                    <tr>
-                                        <td>BPJS Kesehatan (1%)</td>
-                                        <td>(Rp {{ number_format((float) $slip->bpjs_kesehatan_employee, 0, ',', '.') }})</td>
-                                    </tr>
-                                @endif
-                                @if ((float) ($slip->bpjs_jht_employee ?? 0) > 0)
-                                    <tr>
-                                        <td>BPJS Ketenagakerjaan (JHT 2%)</td>
-                                        <td>(Rp {{ number_format((float) $slip->bpjs_jht_employee, 0, ',', '.') }})</td>
-                                    </tr>
-                                @endif
-                                @if ((float) ($slip->bpjs_jp_employee ?? 0) > 0)
-                                    <tr>
-                                        <td>BPJS Ketenagakerjaan (JP 1%)</td>
-                                        <td>(Rp {{ number_format((float) $slip->bpjs_jp_employee, 0, ',', '.') }})</td>
-                                    </tr>
+                                @if (($slip->salary_type ?? 'gross') !== 'net')
+                                    @if ((float) ($slip->bpjs_kesehatan_employee ?? 0) > 0)
+                                        <tr>
+                                            <td>BPJS Kesehatan (1%)</td>
+                                            <td>(Rp {{ number_format((float) $slip->bpjs_kesehatan_employee, 0, ',', '.') }})</td>
+                                        </tr>
+                                    @endif
+                                    @if ((float) ($slip->bpjs_jht_employee ?? 0) > 0)
+                                        <tr>
+                                            <td>BPJS Ketenagakerjaan (JHT 2%)</td>
+                                            <td>(Rp {{ number_format((float) $slip->bpjs_jht_employee, 0, ',', '.') }})</td>
+                                        </tr>
+                                    @endif
+                                    @if ((float) ($slip->bpjs_jp_employee ?? 0) > 0)
+                                        <tr>
+                                            <td>BPJS Ketenagakerjaan (JP 1%)</td>
+                                            <td>(Rp {{ number_format((float) $slip->bpjs_jp_employee, 0, ',', '.') }})</td>
+                                        </tr>
+                                    @endif
                                 @endif
                                 @if ((float) ($slip->private_insurance_nominal ?? 0) > 0)
                                     <tr>
@@ -312,9 +320,17 @@
                                     </tr>
                                 @endif
                                 @if ((float) ($slip->kasbon_deduction ?? 0) > 0)
+                                    @foreach (($kasbonRows ?? [['name' => 'Kasbon', 'amount' => $slip->kasbon_deduction]]) as $kasbonRow)
+                                        <tr>
+                                            <td>{{ $kasbonRow['name'] }}</td>
+                                            <td>(Rp {{ number_format((float) $kasbonRow['amount'], 0, ',', '.') }})</td>
+                                        </tr>
+                                    @endforeach
+                                @endif
+                                @if ((float) ($slip->company_saving_deduction ?? 0) > 0)
                                     <tr>
-                                        <td>Kasbon</td>
-                                        <td>(Rp {{ number_format((float) $slip->kasbon_deduction, 0, ',', '.') }})</td>
+                                        <td>{{ $companySavingLabel ?? 'Tabungan Perusahaan' }}</td>
+                                        <td>(Rp {{ number_format((float) $slip->company_saving_deduction, 0, ',', '.') }})</td>
                                     </tr>
                                 @endif
                                 @php
@@ -379,7 +395,8 @@
                     || ((float) ($slip->bpjs_jp_company ?? 0) > 0);
                 $hasPphAllowance = (float) ($slip->pph21_allowance ?? 0) > 0;
                 $hasPphCompanyBorne = (float) ($slip->pph21_company_borne ?? 0) > 0;
-                $hasBenefit = $hasCompanyBpjs || $hasPphAllowance || $hasPphCompanyBorne;
+                $hasCompanySavingBenefit = (float) ($slip->company_saving_benefit ?? 0) > 0;
+                $hasBenefit = $hasCompanyBpjs || $hasPphAllowance || $hasPphCompanyBorne || $hasCompanySavingBenefit;
             @endphp
 
             @if ($hasBenefit)
@@ -387,6 +404,12 @@
                 <h2 class="panel-title">Benefit (Ditanggung Perusahaan)</h2>
                 <table class="money-table">
                     <tbody>
+                        @if ($hasCompanySavingBenefit)
+                            <tr>
+                                <td>{{ $companySavingLabel ?? 'Tabungan Perusahaan' }}</td>
+                                <td>Rp {{ number_format((float) $slip->company_saving_benefit, 0, ',', '.') }}</td>
+                            </tr>
+                        @endif
                         @if ((float) ($slip->bpjs_kesehatan_company ?? 0) > 0)
                             <tr>
                                 <td>BPJS Kesehatan Perusahaan (4%)</td>
@@ -416,6 +439,26 @@
                                 <td>BPJS Ketenagakerjaan JP Perusahaan (2%)</td>
                                 <td>Rp {{ number_format((float) $slip->bpjs_jp_company, 0, ',', '.') }}</td>
                             </tr>
+                        @endif
+                        @if (($slip->salary_type ?? 'gross') === 'net')
+                            @if ((float) ($slip->bpjs_kesehatan_employee ?? 0) > 0)
+                                <tr>
+                                    <td>BPJS Kesehatan Karyawan (1% - Ditanggung Perusahaan)</td>
+                                    <td>Rp {{ number_format((float) $slip->bpjs_kesehatan_employee, 0, ',', '.') }}</td>
+                                </tr>
+                            @endif
+                            @if ((float) ($slip->bpjs_jht_employee ?? 0) > 0)
+                                <tr>
+                                    <td>BPJS Ketenagakerjaan JHT Karyawan (2% - Ditanggung Perusahaan)</td>
+                                    <td>Rp {{ number_format((float) $slip->bpjs_jht_employee, 0, ',', '.') }}</td>
+                                </tr>
+                            @endif
+                            @if ((float) ($slip->bpjs_jp_employee ?? 0) > 0)
+                                <tr>
+                                    <td>BPJS Ketenagakerjaan JP Karyawan (1% - Ditanggung Perusahaan)</td>
+                                    <td>Rp {{ number_format((float) $slip->bpjs_jp_employee, 0, ',', '.') }}</td>
+                                </tr>
+                            @endif
                         @endif
                         @if ($hasPphAllowance)
                             <tr>
@@ -451,5 +494,9 @@
             </div>
         </div>
     </div>
+<div style="margin-top: 10px; margin-left: 60%; page-break-inside: avoid; font-size: 7pt;">
+    <div>{{ $companyName }}</div>
+    @include('hris.documents.signer')
+</div>
 </body>
 </html>

@@ -24,6 +24,131 @@ class UserPortalSectionController extends Controller
         return $this->renderForUser($request, 'portal/attendance', 'Jadwal');
     }
 
+    public function schedules(Request $request): Response|RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if ($user->role !== 'user') {
+            return redirect()->to(RoleRedirect::for($user));
+        }
+
+        $employee = $this->resolveSelfServiceEmployee($user);
+        if (! $employee) {
+            return $this->renderForUser($request, 'portal/schedules', 'Jadwal', [
+                'isManagerOrHigher' => false,
+                'month' => now()->format('Y-m'),
+                'date' => now()->toDateString(),
+                'monthlySchedules' => [],
+                'dailyTeamSchedules' => [],
+            ]);
+        }
+
+        $employee->loadMissing('position:id,level');
+        $level = (string) ($employee->position?->level ?? '');
+        $hasDirectReports = Employee::query()
+            ->where('user_id', $employee->user_id)
+            ->where('manager_id', $employee->id)
+            ->where('is_active', true)
+            ->exists();
+        $isManagerOrHigher = $hasDirectReports || in_array($level, ['0', '1'], true);
+
+        $month = (string) $request->query('month', now()->format('Y-m'));
+        if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $month = now()->format('Y-m');
+        }
+        $date = (string) $request->query('date', now()->toDateString());
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            $date = now()->toDateString();
+        }
+
+        $monthStart = \Carbon\Carbon::createFromFormat('Y-m', $month)->startOfMonth();
+        $monthEnd = $monthStart->copy()->endOfMonth();
+
+        $shiftsByCode = \App\Models\WorkShift::query()
+            ->where('user_id', $employee->user_id)
+            ->get(['id', 'code', 'name', 'start_time', 'end_time'])
+            ->keyBy('code');
+
+        $empSchedules = \App\Models\EmployeeSchedule::query()
+            ->where('user_id', $employee->user_id)
+            ->where('employee_id', $employee->id)
+            ->whereBetween('work_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            ->get(['work_date', 'shift_code', 'is_day_off'])
+            ->keyBy(fn ($s) => $s->work_date?->toDateString() ?? '');
+
+        $monthlySchedules = [];
+        $cursor = $monthStart->copy();
+        while ($cursor->lte($monthEnd)) {
+            $d = $cursor->toDateString();
+            $sched = $empSchedules->get($d);
+            $shift = $sched && ! $sched->is_day_off && $sched->shift_code
+                ? $shiftsByCode->get($sched->shift_code)
+                : null;
+            $monthlySchedules[] = [
+                'date' => $d,
+                'day_label' => $cursor->locale('id')->translatedFormat('D, d M Y'),
+                'is_off' => (bool) ($sched?->is_day_off ?? false),
+                'shift_name' => $sched?->is_day_off ? 'Libur' : ($shift?->name ?? 'Belum ada jadwal'),
+                'shift_time' => $shift ? substr((string) $shift->start_time, 0, 5).' - '.substr((string) $shift->end_time, 0, 5) : null,
+            ];
+            $cursor->addDay();
+        }
+
+        $dailyTeamSchedules = [];
+        if ($isManagerOrHigher) {
+            $teamQuery = Employee::query()
+                ->where('user_id', $employee->user_id)
+                ->where('is_active', true)
+                ->with(['position:id,name', 'division:id,name'])
+                ->orderBy('first_name')
+                ->orderBy('last_name');
+
+            if ($level === '0') {
+                // Director sees all active employees
+            } elseif ($level === '1' && $employee->division_id) {
+                $teamQuery->where(function ($q) use ($employee): void {
+                    $q->where('division_id', $employee->division_id)
+                        ->orWhere('manager_id', $employee->id);
+                });
+            } else {
+                $teamQuery->where('manager_id', $employee->id);
+            }
+
+            $teamMembers = $teamQuery->get(['id', 'employee_code', 'first_name', 'last_name', 'position_id', 'division_id']);
+            $teamScheds = \App\Models\EmployeeSchedule::query()
+                ->where('user_id', $employee->user_id)
+                ->whereIn('employee_id', $teamMembers->pluck('id'))
+                ->whereDate('work_date', $date)
+                ->get(['employee_id', 'shift_code', 'is_day_off'])
+                ->keyBy('employee_id');
+
+            $dailyTeamSchedules = $teamMembers->map(function (Employee $member) use ($teamScheds, $shiftsByCode): array {
+                $sched = $teamScheds->get($member->id);
+                $shift = $sched && ! $sched->is_day_off && $sched->shift_code
+                    ? $shiftsByCode->get($sched->shift_code)
+                    : null;
+
+                return [
+                    'id' => $member->id,
+                    'full_name' => $member->full_name,
+                    'employee_code' => $member->employee_code,
+                    'position' => $member->position?->name ?? '-',
+                    'is_off' => (bool) ($sched?->is_day_off ?? false),
+                    'shift_name' => $sched?->is_day_off ? 'Libur' : ($shift?->name ?? 'Belum ada jadwal'),
+                    'shift_time' => $shift ? substr((string) $shift->start_time, 0, 5).' - '.substr((string) $shift->end_time, 0, 5) : null,
+                ];
+            })->values()->all();
+        }
+
+        return $this->renderForUser($request, 'portal/schedules', 'Jadwal', [
+            'isManagerOrHigher' => $isManagerOrHigher,
+            'month' => $month,
+            'date' => $date,
+            'monthlySchedules' => $monthlySchedules,
+            'dailyTeamSchedules' => $dailyTeamSchedules,
+        ]);
+    }
+
     public function checkIn(Request $request): Response|RedirectResponse
     {
         return $this->renderForUser($request, 'portal/check-in', 'Absensi');
@@ -53,7 +178,14 @@ class UserPortalSectionController extends Controller
 
     public function leaves(Request $request): Response|RedirectResponse
     {
-        return $this->renderForUser($request, 'portal/leaves', 'Leave');
+        $ownerId = $request->user()?->accountOwnerId();
+        $allowedLeaveTypes = $ownerId
+            ? (\App\Models\CompanySetting::forAccount($ownerId)->first()?->allowed_leave_types ?? \App\Models\CompanySetting::DEFAULT_LEAVE_TYPES)
+            : \App\Models\CompanySetting::DEFAULT_LEAVE_TYPES;
+
+        return $this->renderForUser($request, 'portal/leaves', 'Leave', [
+            'allowedLeaveTypes' => $allowedLeaveTypes,
+        ]);
     }
 
     public function overtimes(Request $request): Response|RedirectResponse
@@ -76,6 +208,102 @@ class UserPortalSectionController extends Controller
     public function payroll(Request $request): Response|RedirectResponse
     {
         return $this->renderForUser($request, 'portal/payroll', 'Payroll');
+    }
+
+    public function companySavings(Request $request): Response|RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if ($user->role !== 'user') {
+            return redirect()->to(RoleRedirect::for($user));
+        }
+
+        $employee = $this->resolveSelfServiceEmployee($user);
+        if (! $employee) {
+            return $this->renderForUser($request, 'portal/company-savings', 'Tabungan Perusahaan', [
+                'label' => 'Tabungan Perusahaan',
+                'enabled' => false,
+                'minBalance' => 0.0,
+                'disbursementPeriod' => 'end_of_year',
+                'resignAmount' => 0.0,
+                'balance' => [
+                    'initial' => 0.0,
+                    'employee_deduction' => 0.0,
+                    'company_benefit' => 0.0,
+                    'adjustments' => 0.0,
+                    'current_balance' => 0.0,
+                ],
+                'payrollHistory' => [],
+                'adjustments' => [],
+            ]);
+        }
+
+        $ownerId = (int) $employee->user_id;
+        $setting = CompanySetting::forAccount($ownerId)->first();
+        $label = trim((string) ($setting?->company_saving_label ?? '')) !== ''
+            ? (string) $setting->company_saving_label
+            : 'Tabungan Perusahaan';
+
+        $balance = app(\App\Services\CompanySavingService::class)->calculateBalance($ownerId, $employee);
+
+        $payrollHistory = PayrollItem::forAccount($ownerId)
+            ->where('employee_id', $employee->id)
+            ->whereHas('payrollRun', fn ($query) => $query->forAccount($ownerId)->where('status', '!=', 'void'))
+            ->where(function ($query): void {
+                $query->where('company_saving_deduction', '>', 0)
+                    ->orWhere('company_saving_benefit', '>', 0);
+            })
+            ->with('payrollRun:id,code,period,status')
+            ->orderByDesc('id')
+            ->get([
+                'id',
+                'payroll_run_id',
+                'company_saving_deduction',
+                'company_saving_benefit',
+            ])
+            ->map(function (PayrollItem $item): array {
+                $deduction = (float) $item->company_saving_deduction;
+                $benefit = (float) $item->company_saving_benefit;
+
+                return [
+                    'id' => $item->id,
+                    'period' => $item->payrollRun?->period ?? '-',
+                    'code' => $item->payrollRun?->code ?? '-',
+                    'status' => $item->payrollRun?->status ?? '-',
+                    'employee_deduction' => $deduction,
+                    'company_benefit' => $benefit,
+                    'total' => round($deduction + $benefit, 2),
+                ];
+            })
+            ->values()
+            ->all();
+
+        $adjustments = \App\Models\CompanySavingAdjustment::forAccount($ownerId)
+            ->where('employee_id', $employee->id)
+            ->orderByDesc('id')
+            ->get(['id', 'amount', 'balance_before', 'balance_after', 'reason', 'created_at'])
+            ->map(fn (\App\Models\CompanySavingAdjustment $row): array => [
+                'id' => $row->id,
+                'amount' => (float) $row->amount,
+                'balance_before' => (float) $row->balance_before,
+                'balance_after' => (float) $row->balance_after,
+                'reason' => (string) $row->reason,
+                'created_at' => $row->created_at?->toIso8601String(),
+                'date_label' => $row->created_at?->locale('id')->translatedFormat('d M Y') ?? '-',
+            ])
+            ->values()
+            ->all();
+
+        return $this->renderForUser($request, 'portal/company-savings', $label, [
+            'label' => $label,
+            'enabled' => (bool) ($setting?->company_saving_enabled ?? false),
+            'minBalance' => (float) ($setting?->company_saving_min_balance ?? 0),
+            'disbursementPeriod' => (string) ($setting?->company_saving_disbursement_period ?? 'end_of_year'),
+            'resignAmount' => (float) ($setting?->company_saving_resign_amount ?? 0),
+            'balance' => $balance,
+            'payrollHistory' => $payrollHistory,
+            'adjustments' => $adjustments,
+        ]);
     }
 
     public function activity(Request $request): Response|RedirectResponse
@@ -165,6 +393,46 @@ class UserPortalSectionController extends Controller
         ]);
     }
 
+    public function confirmPayslip(HttpRequest $request): JsonResponse
+    {
+        $employee = $this->resolveSelfServiceEmployee($request->user());
+        if (! $employee) {
+            return response()->json(['message' => 'Data karyawan tidak ditemukan.'], 404);
+        }
+
+        $validated = $request->validate([
+            'period' => ['required', 'date_format:Y-m'],
+            'run_id' => ['nullable', 'integer'],
+        ]);
+
+        $run = PayrollRun::query()
+            ->where('user_id', $employee->user_id)
+            ->where('period', $validated['period'])
+            ->released()
+            ->when(! empty($validated['run_id']), fn ($q) => $q->whereKey((int) $validated['run_id']))
+            ->whereHas('items', fn ($q) => $q->where('employee_id', $employee->id))
+            ->latest('id')
+            ->first();
+
+        if (! $run) {
+            return response()->json(['message' => 'Payslip untuk periode ini belum tersedia.'], 404);
+        }
+
+        $item = $run->items()->where('employee_id', $employee->id)->first();
+        if (! $item) {
+            return response()->json(['message' => 'Data payslip tidak ditemukan.'], 404);
+        }
+
+        if ($item->employee_confirmed_at === null) {
+            $item->forceFill(['employee_confirmed_at' => now()])->save();
+        }
+
+        return response()->json([
+            'message' => 'Payslip berhasil dikonfirmasi.',
+            'confirmed_at' => $item->employee_confirmed_at->toIso8601String(),
+        ]);
+    }
+
     public function exportPayslip(HttpRequest $request, PayslipPdfService $payslipPdfService): HttpResponse|RedirectResponse
     {
         /** @var User $user */
@@ -240,6 +508,7 @@ class UserPortalSectionController extends Controller
 
         return [
             'period' => $period,
+            'confirmed_at' => $items->first()?->employee_confirmed_at?->toIso8601String(),
             'batches' => PayrollRun::query()->where('user_id', $employee->user_id)->where('period', $period)->released()->whereHas('items', fn ($q) => $q->where('employee_id', $employee->id))->latest('id')->get(['id', 'code', 'batch_purpose', 'period', 'type']),
             'run' => $run ? [
                 'id' => $run->id,
@@ -295,7 +564,7 @@ class UserPortalSectionController extends Controller
         ];
     }
 
-    private function renderForUser(Request $request, string $page, string $title): Response|RedirectResponse
+    private function renderForUser(Request $request, string $page, string $title, array $extraProps = []): Response|RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -304,9 +573,9 @@ class UserPortalSectionController extends Controller
             return redirect()->to(RoleRedirect::for($user));
         }
 
-        return Inertia::render($page, [
+        return Inertia::render($page, array_merge([
             'pageTitle' => $title,
-        ]);
+        ], $extraProps));
     }
 
     private function resolveSelfServiceEmployee(User $user): ?Employee

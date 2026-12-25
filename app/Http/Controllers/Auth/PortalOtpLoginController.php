@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Services\UserPortalAccountService;
 use App\Support\RoleRedirect;
 use App\Support\WhatsAppPhone;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -45,7 +46,7 @@ class PortalOtpLoginController extends Controller
 
         if (! $employee instanceof Employee || ! $employee->is_active || $employee->employment_status === 'resigned' || ($employee->offboarded_at !== null && $employee->offboarded_at->lte(today()))) {
             throw ValidationException::withMessages([
-                'employee_code' => 'Akun portal karyawan tidak aktif.',
+                'employee_code' => 'Akun HSS (Humi Self-service) tidak aktif.',
             ]);
         }
 
@@ -57,25 +58,29 @@ class PortalOtpLoginController extends Controller
             ]);
         }
 
-        $user = $this->portalAccounts->createOrSyncFromEmployee($employee);
+        try {
+            $user = $this->portalAccounts->createOrSyncFromEmployee($employee);
+        } catch (QueryException $e) {
+            report($e);
+
+            throw ValidationException::withMessages([
+                'phone' => 'Kredensial tidak sesuai. Silakan hubungi admin/HRD untuk pemeriksaan data akun Anda.',
+            ]);
+        }
 
         if (! $user) {
             throw ValidationException::withMessages([
-                'phone' => 'Akun portal karyawan belum dapat digunakan.',
+                'phone' => 'Akun HSS (Humi Self-service) belum dapat digunakan.',
             ]);
         }
 
         if ($user->isSuspended()) {
             throw ValidationException::withMessages([
-                'employee_code' => 'Akun portal karyawan tidak aktif.',
+                'employee_code' => 'Akun HSS (Humi Self-service) tidak aktif.',
             ]);
         }
 
-        $user->forceFill([
-            'email_verified_at' => now(),
-            'phone_verified_at' => now(),
-            'requires_password_change' => false,
-        ])->save();
+        $this->portalAccounts->markPortalIdentityVerified($user);
 
         $request->session()->forget([
             'portal_login_user_id',

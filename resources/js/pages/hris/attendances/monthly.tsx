@@ -12,6 +12,7 @@ import {
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import ActionIconButton from '@/components/action-icon-button';
+import { AttendanceLocationMap } from '@/components/attendance-location-map';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -60,10 +61,15 @@ type AttendanceRecord = {
     late_minutes: number | null;
     late_level: string | null;
     late_penalty?: number;
+    early_leave_minutes?: number | null;
+    early_leave_penalty?: number;
     is_half_day?: boolean;
     check_in_at: string | null;
     check_in_latitude?: number | null;
     check_in_longitude?: number | null;
+    break_start_at?: string | null;
+    break_end_at?: string | null;
+    break_duration_minutes?: number | null;
     check_out_at: string | null;
     check_out_latitude?: number | null;
     check_out_longitude?: number | null;
@@ -76,6 +82,20 @@ type AttendanceRecord = {
 };
 
 type PageProps = {
+    workHourQuota?: {
+        enabled: boolean;
+        exempt: boolean;
+        month_worked_label: string | null;
+        month_worked_minutes: number | null;
+        weeks: {
+            week_start: string;
+            week_end: string;
+            worked_label: string;
+            quota_label: string;
+            remaining_label: string;
+            remaining_minutes: number;
+        }[];
+    };
     employee: Employee;
     filters: {
         period: string;
@@ -133,7 +153,7 @@ function monthlyAttendanceUrl(employeeId: number) {
 }
 
 export default function MonthlyAttendancePage() {
-    const { employee, filters, period, summary, attendances } =
+    const { employee, filters, period, summary, attendances, workHourQuota } =
         usePage<PageProps>().props;
     const [periodFilter, setPeriodFilter] = useState(filters.period);
     const [selectedPhotoRecord, setSelectedPhotoRecord] =
@@ -269,6 +289,41 @@ export default function MonthlyAttendancePage() {
                     ))}
                 </div>
 
+                {workHourQuota?.enabled && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Jam Kerja dan Kuota Mingguan</CardTitle>
+                            <CardDescription>
+                                {workHourQuota.exempt
+                                    ? 'Karyawan whitelist dikecualikan dari perhitungan kuota jam kerja.'
+                                    : 'Mengikuti perhitungan kuota, termasuk istirahat, pembulatan, cuti tercatat, dan lembur disetujui.'}
+                            </CardDescription>
+                        </CardHeader>
+                        {!workHourQuota.exempt && (
+                            <CardContent className="space-y-3">
+                                <div>
+                                    <p className="text-sm text-muted-foreground">Total jam bulan {period.label}</p>
+                                    <p className="text-2xl font-semibold tabular-nums">{workHourQuota.month_worked_label}</p>
+                                </div>
+                                <p className="text-sm text-muted-foreground">Rekap mingguan mencakup Senin sampai Minggu secara penuh, termasuk tanggal di luar bulan terpilih. Total bulan hanya mencakup tanggal dalam bulan terpilih.</p>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full min-w-[480px] text-sm">
+                                        <thead><tr className="border-b text-left"><th className="py-2 pr-3">Minggu</th><th className="py-2 pr-3 text-right">Total Jam Kerja / Kuota</th><th className="py-2 text-right">Sisa Kuota</th></tr></thead>
+                                        <tbody className="divide-y">
+                                            {workHourQuota.weeks.map((week) => (
+                                                <tr key={week.week_start}>
+                                                    <td className="py-3 pr-3">{formatDate(week.week_start)} s.d. {formatDate(week.week_end)}</td>
+                                                    <td className="py-3 pr-3 text-right font-medium tabular-nums">{week.worked_label} / {week.quota_label}</td>
+                                                    <td className="py-3 text-right tabular-nums">{week.remaining_minutes === 0 ? 'Terpenuhi' : week.remaining_label}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </CardContent>
+                        )}
+                    </Card>
+                )}
                 <Card>
                     <CardHeader>
                         <CardTitle>Riwayat Kehadiran</CardTitle>
@@ -417,6 +472,41 @@ export default function MonthlyAttendancePage() {
                                                         row.timezone,
                                                     )}
                                                 </div>
+                                                {row.break_start_at && (
+                                                    <div className="mt-1 text-[11px] text-muted-foreground">
+                                                        Istirahat:{' '}
+                                                        {formatAttendanceTime(
+                                                            row.break_start_at,
+                                                            row.timezone,
+                                                        )}{' '}
+                                                        -{' '}
+                                                        {formatAttendanceTime(
+                                                            row.break_end_at ??
+                                                                null,
+                                                            row.timezone,
+                                                        )}
+                                                        {row.break_duration_minutes !==
+                                                            null &&
+                                                        row.break_duration_minutes !==
+                                                            undefined
+                                                            ? ` (${row.break_duration_minutes} mnt)`
+                                                            : ''}
+                                                    </div>
+                                                )}
+                                                {row.early_leave_minutes !== null &&
+                                                row.early_leave_minutes !== undefined &&
+                                                row.early_leave_minutes > 0 ? (
+                                                    <div className="mt-1 flex flex-col gap-0.5 text-xs text-amber-700 dark:text-amber-400">
+                                                        <span>
+                                                            Pulang awal ({formatLateDuration(row.early_leave_minutes)})
+                                                        </span>
+                                                        {row.early_leave_penalty && row.early_leave_penalty > 0 ? (
+                                                            <span className="text-[11px] font-medium">
+                                                                Denda: Rp {row.early_leave_penalty.toLocaleString('id-ID')}
+                                                            </span>
+                                                        ) : null}
+                                                    </div>
+                                                ) : null}
                                                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                                     {row.check_out_photo_url && (
                                                         <button
@@ -494,7 +584,7 @@ export default function MonthlyAttendancePage() {
                     }
                 }}
             >
-                <DialogContent className="sm:max-w-2xl">
+                <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <Camera className="size-5 text-primary" />
@@ -662,71 +752,7 @@ export default function MonthlyAttendancePage() {
                                 </div>
                             )}
 
-                            {/* Lokasi Presensi GPS */}
-                            {(selectedPhotoRecord.check_in_latitude !== null ||
-                                selectedPhotoRecord.check_out_latitude !== null) && (
-                                <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
-                                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                                        <MapPin className="size-3.5 text-primary" />
-                                        Lokasi Presensi GPS Karyawan
-                                    </div>
-                                    <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                                        {/* Clock in location */}
-                                        <div className="rounded border bg-card p-2.5">
-                                            <div className="flex items-center justify-between">
-                                                <span className="font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                                                    <MapPin className="size-3 text-emerald-600" />
-                                                    Lokasi Masuk (Check-In)
-                                                </span>
-                                                {selectedPhotoRecord.check_in_latitude !== null &&
-                                                    selectedPhotoRecord.check_in_longitude !== null && (
-                                                        <a
-                                                            href={`https://www.google.com/maps?q=${selectedPhotoRecord.check_in_latitude},${selectedPhotoRecord.check_in_longitude}`}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="text-primary hover:underline flex items-center gap-0.5 text-[11px]"
-                                                        >
-                                                            Google Maps <ExternalLink className="size-2.5" />
-                                                        </a>
-                                                    )}
-                                            </div>
-                                            <p className="mt-1 font-mono text-muted-foreground text-[11px]">
-                                                {selectedPhotoRecord.check_in_latitude !== null &&
-                                                selectedPhotoRecord.check_in_longitude !== null
-                                                    ? `${selectedPhotoRecord.check_in_latitude}, ${selectedPhotoRecord.check_in_longitude}`
-                                                    : 'Tidak ada data koordinat'}
-                                            </p>
-                                        </div>
-
-                                        {/* Clock out location */}
-                                        <div className="rounded border bg-card p-2.5">
-                                            <div className="flex items-center justify-between">
-                                                <span className="font-medium text-rose-700 dark:text-rose-400 flex items-center gap-1">
-                                                    <MapPin className="size-3 text-rose-600" />
-                                                    Lokasi Pulang (Check-Out)
-                                                </span>
-                                                {selectedPhotoRecord.check_out_latitude !== null &&
-                                                    selectedPhotoRecord.check_out_longitude !== null && (
-                                                        <a
-                                                            href={`https://www.google.com/maps?q=${selectedPhotoRecord.check_out_latitude},${selectedPhotoRecord.check_out_longitude}`}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="text-primary hover:underline flex items-center gap-0.5 text-[11px]"
-                                                        >
-                                                            Google Maps <ExternalLink className="size-2.5" />
-                                                        </a>
-                                                    )}
-                                            </div>
-                                            <p className="mt-1 font-mono text-muted-foreground text-[11px]">
-                                                {selectedPhotoRecord.check_out_latitude !== null &&
-                                                selectedPhotoRecord.check_out_longitude !== null
-                                                    ? `${selectedPhotoRecord.check_out_latitude}, ${selectedPhotoRecord.check_out_longitude}`
-                                                    : 'Tidak ada data koordinat'}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
+                            <AttendanceLocationMap record={selectedPhotoRecord} />
 
                             <div className="flex justify-end pt-2">
                                 <Button

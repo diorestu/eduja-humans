@@ -21,7 +21,6 @@ use App\Support\WhatsAppPhone;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
-use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,6 +35,7 @@ use Inertia\Response as InertiaResponse;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -114,14 +114,14 @@ class EmployeeController extends Controller
                 'position:id,name',
                 'manager:id,employee_code,first_name,last_name',
                 'bankAccounts:id,employee_id,bank_name,account_number,account_holder_name,branch,currency,is_primary',
-                'allowances:id,employee_id,name,amount,is_active,effective_start_date,effective_end_date,notes',
+                'allowances:id,employee_id,name,amount,calculation_type,is_active,effective_start_date,effective_end_date,notes',
                 'documents:id,employee_id,document_type,document_number,issued_at,expires_at,issuing_authority,file_path,file_disk,file_original_name,file_mime_type,file_size,notes,verified_at,verified_by',
                 'employmentHistories.createdBy:id,name',
             ])
             ->when(
                 $isResignedList,
                 fn ($query) => $query->resigned(),
-                fn ($query) => $query->active(),
+                fn ($query) => $query->notOffboarded(),
             )
             ->when($filters['search'] !== '', function ($query) use ($filters): void {
                 $query->where(function ($builder) use ($filters): void {
@@ -215,6 +215,7 @@ class EmployeeController extends Controller
                 'sub_company_id' => $employee->sub_company_id,
                 'attendance_location_ids' => $employee->attendance_location_ids ?? [],
                 'is_wfa' => $employee->is_wfa,
+                'is_whitelisted' => (bool) ($employee->is_whitelisted ?? false),
                 'timezone' => $employee->timezone,
                 'position_id' => $employee->position_id,
                 'manager_id' => $employee->manager_id,
@@ -242,6 +243,10 @@ class EmployeeController extends Controller
                 'private_insurance_enabled' => (bool) ($employee->private_insurance_enabled ?? false),
                 'private_insurance_name' => (string) ($employee->private_insurance_name ?? ''),
                 'private_insurance_nominal' => (float) ($employee->private_insurance_nominal ?? 0),
+                'company_saving_initial_balance' => (float) ($employee->company_saving_initial_balance ?? 0),
+                ...$this->serializeEmployeePenaltyOverrides($employee),
+                'override_overtime' => (bool) ($employee->override_overtime ?? false),
+                'overtime_settings' => $employee->overtime_settings,
                 'sim_a_number' => $employee->sim_a_number,
                 'sim_b_number' => $employee->sim_b_number,
                 'sim_c_number' => $employee->sim_c_number,
@@ -291,6 +296,7 @@ class EmployeeController extends Controller
                         'id' => $allowance->id,
                         'name' => $allowance->name,
                         'amount' => $allowance->amount,
+                        'calculation_type' => $allowance->calculation_type ?: 'monthly',
                         'is_active' => $allowance->is_active,
                         'effective_start_date' => $allowance->effective_start_date?->format('Y-m-d'),
                         'effective_end_date' => $allowance->effective_end_date?->format('Y-m-d'),
@@ -519,7 +525,7 @@ class EmployeeController extends Controller
             'stats' => [
                 'employees_total' => Employee::query()
                     ->when($subCompanyScopeIds !== null, fn ($query) => $query->whereIn('sub_company_id', $subCompanyScopeIds))
-                    ->active()
+                    ->notOffboarded()
                     ->count(),
                 'employees_active' => Employee::query()
                     ->when($subCompanyScopeIds !== null, fn ($query) => $query->whereIn('sub_company_id', $subCompanyScopeIds))
@@ -619,6 +625,8 @@ class EmployeeController extends Controller
                     ['value' => '5', 'label' => 'Level 5 - Operator / Pelaksana'],
                 ],
             ],
+            'defaultPenaltySettings' => $this->defaultPenaltySettings($companySetting),
+            'defaultOvertimeSettings' => \App\Support\EmployeeOvertimeRules::companyDefaults($companySetting),
         ]);
     }
 
@@ -653,7 +661,7 @@ class EmployeeController extends Controller
                 'position:id,name',
                 'manager:id,employee_code,first_name,last_name',
                 'bankAccounts:id,employee_id,bank_name,account_number,account_holder_name,fixed_allowance_amount,is_primary',
-                'allowances:id,employee_id,name,amount,is_active',
+                'allowances:id,employee_id,name,amount,calculation_type,is_active',
             ])
             ->when(($filters['search'] ?? '') !== '', function ($query) use ($filters): void {
                 $query->where(function ($builder) use ($filters): void {
@@ -797,6 +805,7 @@ class EmployeeController extends Controller
                 ['header' => 'Tanggal Akhir Probation', 'value' => fn (Employee $employee) => $employee->probation_end_date?->format('Y-m-d')],
                 ['header' => 'Tanggal Aktivasi PKWTT', 'value' => fn (Employee $employee) => $employee->pkwtt_activated_at?->format('Y-m-d')],
                 ['header' => 'WFA', 'value' => fn (Employee $employee) => $employee->is_wfa ? 'Ya' : 'Tidak'],
+                ['header' => 'Whitelist', 'value' => fn (Employee $employee) => $employee->is_whitelisted ? 'Ya' : 'Tidak'],
                 ['header' => 'Zona Waktu', 'value' => fn (Employee $employee) => $employee->timezone],
                 ['header' => 'Aktif', 'value' => fn (Employee $employee) => $employee->is_active ? 'Ya' : 'Tidak'],
                 ['header' => 'Tanggal Offboarding', 'value' => fn (Employee $employee) => $employee->offboarded_at?->format('Y-m-d')],
@@ -870,14 +879,14 @@ class EmployeeController extends Controller
                 'sample' => 'budi.pratama@example.com',
                 'status' => 'Opsional',
                 'format' => 'email@domain.com',
-                'guide' => 'Email aktif dan unik untuk akses login aplikasi web & portal.',
+                'guide' => 'Email aktif dan unik untuk akses login aplikasi web & HSS (Humi Self-service).',
             ],
             [
                 'header' => 'No. Telepon / WhatsApp',
                 'sample' => '081234567890',
                 'status' => 'Opsional',
                 'format' => '08xxxxxxxxxx atau +628xxxxxxxxxx',
-                'guide' => 'Nomor WhatsApp terdaftar untuk pengiriman notifikasi & OTP login portal.',
+                'guide' => 'Nomor WhatsApp terdaftar untuk pengiriman notifikasi & OTP login HSS.',
             ],
             [
                 'header' => 'Jenis Kelamin',
@@ -1203,7 +1212,11 @@ class EmployeeController extends Controller
         $subCompanyByCode = $subCompanies->keyBy(fn (SubCompany $subCompany) => strtoupper(trim((string) $subCompany->code)));
         $subCompanyByName = $subCompanies->keyBy(fn (SubCompany $subCompany) => strtoupper(trim((string) $subCompany->name)));
 
-        DB::transaction(function () use ($rows, $ownerId, $divisions, $divisionByCode, $divisionByName, $positions, $positionByCode, $positionByName, $subCompanyByCode, $subCompanyByName): void {
+        $createdDivisions = 0;
+        $createdPositions = 0;
+        $skippedSubCompanies = 0;
+
+        DB::transaction(function () use ($rows, $ownerId, $divisionByCode, $divisionByName, $positions, $positionByCode, $positionByName, $subCompanyByCode, $subCompanyByName, &$createdDivisions, &$createdPositions, &$skippedSubCompanies): void {
             foreach ($rows as $rowNumber => $row) {
                 $rawDivision = trim((string) ($row['division_code'] ?? ''));
                 $rawSubCompany = trim((string) ($row['sub_company_code'] ?? ''));
@@ -1214,10 +1227,26 @@ class EmployeeController extends Controller
                 if ($rawDivision !== '') {
                     $division = $divisionByCode->get(strtoupper($rawDivision)) ?? $divisionByName->get(strtoupper($rawDivision));
                 }
+                if ($division === null) {
+                    $divLabel = $rawDivision !== '' ? $rawDivision : '-';
+                    $divCode = strtoupper($rawDivision !== '' ? substr($rawDivision, 0, 30) : '-');
+                    $division = Division::query()->firstOrCreate(
+                        ['user_id' => $ownerId, 'code' => $divCode],
+                        ['name' => $divLabel, 'is_active' => true],
+                    );
+                    if ($division->wasRecentlyCreated) {
+                        $createdDivisions++;
+                    }
+                    $divisionByCode->put(strtoupper($division->code), $division);
+                    $divisionByName->put(strtoupper($division->name), $division);
+                }
 
                 $subCompany = null;
                 if ($rawSubCompany !== '') {
                     $subCompany = $subCompanyByCode->get(strtoupper($rawSubCompany)) ?? $subCompanyByName->get(strtoupper($rawSubCompany));
+                    if ($subCompany === null) {
+                        $skippedSubCompanies++;
+                    }
                 }
 
                 $position = null;
@@ -1231,6 +1260,25 @@ class EmployeeController extends Controller
                     if ($position === null) {
                         $position = $positionByName->get(strtoupper($rawPosition));
                     }
+                }
+                if ($position === null) {
+                    $posLabel = $rawPosition !== '' ? $rawPosition : '-';
+                    $posCode = strtoupper($rawPosition !== '' ? substr($rawPosition, 0, 30) : '-');
+                    $position = Position::query()->firstOrCreate(
+                        ['user_id' => $ownerId, 'code' => $posCode],
+                        [
+                            'division_id' => $division->id,
+                            'name' => $posLabel,
+                            'level' => '4',
+                            'is_active' => true,
+                        ],
+                    );
+                    if ($position->wasRecentlyCreated) {
+                        $createdPositions++;
+                    }
+                    $positions->push($position);
+                    $positionByCode->put(strtoupper($position->code), $position);
+                    $positionByName->put(strtoupper($position->name), $position);
                 }
 
                 $managerId = null;
@@ -1275,6 +1323,7 @@ class EmployeeController extends Controller
                     'probation_end_date' => $this->normalizeImportedDate($row['probation_end_date'] ?? null),
                     'pkwtt_activated_at' => $this->normalizeImportedDate($row['pkwtt_activated_at'] ?? null),
                     'is_wfa' => $this->normalizeImportedBoolean($row['is_wfa'] ?? null, false),
+                    'is_whitelisted' => $this->normalizeImportedBoolean($row['is_whitelisted'] ?? null, false),
                     'pph21_method' => $this->normalizeImportedPph21Method($row['pph21_method'] ?? null),
                     'pph21_enabled' => $this->normalizeImportedPph21Method($row['pph21_method'] ?? null) !== 'none',
                     'pph21_rate' => $this->normalizeImportedPph21Method($row['pph21_method'] ?? null) === 'none'
@@ -1347,6 +1396,7 @@ class EmployeeController extends Controller
                     'probation_end_date' => ['nullable', 'date'],
                     'pkwtt_activated_at' => ['nullable', 'date'],
                     'is_wfa' => ['boolean'],
+                    'is_whitelisted' => ['boolean'],
                     'pph21_method' => ['required', Rule::in(['ter_bulanan', 'ter_bulanan_net', 'ter_bulanan_gross_up', 'ter_harian', 'gross', 'net', 'gross_up', 'none'])],
                     'pph21_rate' => ['required', 'integer', 'min:0'],
                     'ptkp_category' => ['nullable', Rule::in(['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3'])],
@@ -1393,24 +1443,6 @@ class EmployeeController extends Controller
                     'notes' => ['nullable', 'string', 'max:1000'],
                     'is_active' => ['required', 'boolean'],
                 ]);
-
-                if ($rawDivision !== '' && $division === null) {
-                    $validator->after(function ($validator) use ($rawDivision): void {
-                        $validator->errors()->add('division_id', 'Kode divisi '.$rawDivision.' tidak ditemukan.');
-                    });
-                }
-
-                if ($rawPosition !== '' && $position === null) {
-                    $validator->after(function ($validator) use ($rawPosition): void {
-                        $validator->errors()->add('position_id', 'Kode jabatan '.$rawPosition.' tidak ditemukan.');
-                    });
-                }
-
-                if ($rawSubCompany !== '' && $subCompany === null) {
-                    $validator->after(function ($validator) use ($rawSubCompany): void {
-                        $validator->errors()->add('sub_company_id', 'Kode sub-company '.$rawSubCompany.' tidak ditemukan.');
-                    });
-                }
 
                 if ($managerCode !== '' && $managerCode !== '-' && $managerId === null) {
                     $validator->after(function ($validator) use ($managerCode): void {
@@ -1554,6 +1586,8 @@ class EmployeeController extends Controller
     public function store(StoreEmployeeRequest $request): RedirectResponse
     {
         $validated = $this->prepareEmploymentLifecycle($request->validated());
+        $validated = $this->normalizePenaltyOverrides($request, $validated);
+        $validated = $this->normalizeOvertimeOverride($request, $validated);
         $pph21Enabled = $request->has('pph21_enabled')
             ? $request->boolean('pph21_enabled')
             : (($validated['pph21_method'] ?? null) !== 'none');
@@ -1602,6 +1636,7 @@ class EmployeeController extends Controller
                 $employee = Employee::create([
                     ...$validated,
                     'employee_code' => $employeeCode,
+                    'is_whitelisted' => $request->boolean('is_whitelisted', false),
                     'is_active' => $request->boolean('is_active', true),
                 ]);
 
@@ -1651,6 +1686,8 @@ class EmployeeController extends Controller
         $accountHolderName = array_key_exists('account_holder_name', $validated) ? $this->nullableString($validated['account_holder_name']) : null;
         unset($validated['change_effective_date'], $validated['change_notes'], $validated['fixed_allowances'], $validated['bank_name'], $validated['account_number'], $validated['account_holder_name']);
         $validated = $this->prepareEmploymentLifecycle($validated, $employee);
+        $validated = $this->normalizePenaltyOverrides($request, $validated, $employee);
+        $validated = $this->normalizeOvertimeOverride($request, $validated, $employee);
         $pph21Enabled = $request->has('pph21_enabled')
             ? $request->boolean('pph21_enabled')
             : (($validated['pph21_method'] ?? null) !== 'none');
@@ -1680,6 +1717,9 @@ class EmployeeController extends Controller
 
                 $wasOffboarded = $employee->offboarded_at !== null || $employee->employment_status === 'resigned';
                 $isRejoining = $wasOffboarded && ($validated['employment_status'] ?? null) !== 'resigned';
+                if (($validated['employment_status'] ?? null) === 'resigned' && $employee->employment_status !== 'resigned') {
+                    app(\App\Services\ExitChecklistWorkflowService::class)->assertReady($employee);
+                }
 
                 if ($isRejoining) {
                     $validated['offboarded_at'] = null;
@@ -1689,6 +1729,9 @@ class EmployeeController extends Controller
 
                 $employee->update([
                     ...$validated,
+                    'is_whitelisted' => $request->has('is_whitelisted')
+                        ? $request->boolean('is_whitelisted')
+                        : (bool) $employee->is_whitelisted,
                     'is_active' => $request->boolean('is_active', true),
                 ]);
 
@@ -1750,7 +1793,7 @@ class EmployeeController extends Controller
     }
 
     /**
-     * @param  array<int, array{name: string, amount: int|float|string}>  $allowances
+     * @param  array<int, array{name: string, amount: int|float|string, calculation_type?: string|null}>  $allowances
      */
     private function syncFixedAllowances(Employee $employee, array $allowances): void
     {
@@ -1761,6 +1804,9 @@ class EmployeeController extends Controller
                 'user_id' => $employee->user_id,
                 'name' => trim($allowance['name']),
                 'amount' => $allowance['amount'],
+                'calculation_type' => \App\Models\EmployeeAllowance::normalizeCalculationType(
+                    isset($allowance['calculation_type']) ? (string) $allowance['calculation_type'] : null
+                ),
                 'is_active' => true,
                 'effective_start_date' => $employee->hire_date?->toDateString(),
                 'effective_end_date' => null,
@@ -1864,7 +1910,7 @@ class EmployeeController extends Controller
             return back()->with('error', 'Undangan gagal: tidak dapat menjadwalkan automation karyawan.');
         }
 
-        return back()->with('success', 'Undangan login portal dijadwalkan melalui automation.');
+        return back()->with('success', 'Undangan login HSS (Humi Self-service) dijadwalkan melalui automation.');
     }
 
     public function offboard(
@@ -2011,11 +2057,11 @@ class EmployeeController extends Controller
                 }
 
                 if (str_contains($message, 'users.email')) {
-                    return 'Gagal membuat akun portal: email sudah digunakan akun lain.';
+                    return 'Gagal membuat akun HSS: email sudah digunakan akun lain.';
                 }
 
                 if (str_contains($message, 'users.phone')) {
-                    return 'Gagal membuat akun portal: nomor HP sudah digunakan akun lain.';
+                    return 'Gagal membuat akun HSS: nomor HP sudah digunakan akun lain.';
                 }
 
                 return 'Gagal menyimpan: ada data duplikat pada kolom yang harus unik.';
@@ -2068,7 +2114,7 @@ class EmployeeController extends Controller
      */
     private function parseImportRows(UploadedFile $file): array
     {
-        $spreadsheet = IOFactory::load($file->getRealPath());
+        $spreadsheet = \App\Support\SafeSpreadsheetLoader::load($file->getRealPath(), true);
         $sheet = $spreadsheet->getActiveSheet();
         $rows = $sheet->toArray(null, false, false, false);
 
@@ -2283,6 +2329,9 @@ class EmployeeController extends Controller
             'tanggal aktivasi pkwtt' => 'pkwtt_activated_at',
             'tanggal_aktivasi_pkwtt' => 'pkwtt_activated_at',
             'wfa' => 'is_wfa',
+            'whitelist' => 'is_whitelisted',
+            'whitelist karyawan' => 'is_whitelisted',
+            'whitelist_karyawan' => 'is_whitelisted',
             'zona waktu' => 'timezone',
             'zona_waktu' => 'timezone',
             'aktif' => 'is_active',
@@ -2590,6 +2639,173 @@ class EmployeeController extends Controller
         $validated['probation_duration_months'] = null;
         $validated['probation_end_date'] = null;
         $validated['pkwtt_activated_at'] = null;
+
+        return $validated;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeEmployeePenaltyOverrides(Employee $employee): array
+    {
+        $payload = [];
+
+        foreach (['late', 'early_leave'] as $prefix) {
+            $payload["override_{$prefix}_penalty"] = (bool) ($employee->{"override_{$prefix}_penalty"} ?? false);
+            $payload["{$prefix}_penalty_enabled"] = $employee->{"{$prefix}_penalty_enabled"} !== null
+                ? (bool) $employee->{"{$prefix}_penalty_enabled"}
+                : null;
+            $payload["{$prefix}_tolerance_minutes"] = $employee->{"{$prefix}_tolerance_minutes"} !== null
+                ? (int) $employee->{"{$prefix}_tolerance_minutes"}
+                : null;
+            $payload["{$prefix}_penalty_type"] = $employee->{"{$prefix}_penalty_type"};
+            $payload["{$prefix}_penalty_tiers"] = $employee->{"{$prefix}_penalty_tiers"};
+            $payload["{$prefix}_base_penalty_minutes"] = $employee->{"{$prefix}_base_penalty_minutes"} !== null
+                ? (int) $employee->{"{$prefix}_base_penalty_minutes"}
+                : null;
+            $payload["{$prefix}_base_penalty_amount"] = $employee->{"{$prefix}_base_penalty_amount"} !== null
+                ? (float) $employee->{"{$prefix}_base_penalty_amount"}
+                : null;
+            $payload["{$prefix}_incremental_penalty_amount"] = $employee->{"{$prefix}_incremental_penalty_amount"} !== null
+                ? (float) $employee->{"{$prefix}_incremental_penalty_amount"}
+                : null;
+            $payload["{$prefix}_incremental_unit_minutes"] = $employee->{"{$prefix}_incremental_unit_minutes"} !== null
+                ? (int) $employee->{"{$prefix}_incremental_unit_minutes"}
+                : null;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function defaultPenaltySettings(?CompanySetting $setting): array
+    {
+        return [
+            'late' => [
+                'enabled' => (bool) ($setting?->late_penalty_enabled ?? false),
+                'tolerance_minutes' => (int) ($setting?->late_tolerance_minutes ?? 15),
+                'penalty_type' => $setting?->late_penalty_type ?? 'tiered',
+                'penalty_tiers' => $setting?->late_penalty_tiers ?? [
+                    ['from_minute' => 1, 'to_minute' => 15, 'penalty_amount' => 0, 'description' => 'Toleransi'],
+                    ['from_minute' => 16, 'to_minute' => 30, 'penalty_amount' => 20000, 'description' => 'Terlambat 16-30 menit'],
+                    ['from_minute' => 31, 'to_minute' => 60, 'penalty_amount' => 50000, 'description' => 'Terlambat 31-60 menit'],
+                ],
+                'base_penalty_minutes' => (int) ($setting?->late_base_penalty_minutes ?? 15),
+                'base_penalty_amount' => (float) ($setting?->late_base_penalty_amount ?? 0),
+                'incremental_penalty_amount' => (float) ($setting?->late_incremental_penalty_amount ?? 0),
+                'incremental_unit_minutes' => (int) ($setting?->late_incremental_unit_minutes ?? 1),
+            ],
+            'early_leave' => [
+                'enabled' => (bool) ($setting?->early_leave_penalty_enabled ?? false),
+                'tolerance_minutes' => (int) ($setting?->early_leave_tolerance_minutes ?? 0),
+                'penalty_type' => $setting?->early_leave_penalty_type ?? 'tiered',
+                'penalty_tiers' => $setting?->early_leave_penalty_tiers ?? [
+                    ['from_minute' => 1, 'to_minute' => 30, 'penalty_amount' => 15000, 'description' => 'Pulang awal 1-30 menit'],
+                    ['from_minute' => 31, 'to_minute' => 60, 'penalty_amount' => 30000, 'description' => 'Pulang awal 31-60 menit'],
+                    ['from_minute' => 61, 'to_minute' => 120, 'penalty_amount' => 50000, 'description' => 'Pulang awal 61-120 menit'],
+                ],
+                'base_penalty_minutes' => (int) ($setting?->early_leave_base_penalty_minutes ?? 30),
+                'base_penalty_amount' => (float) ($setting?->early_leave_base_penalty_amount ?? 25000),
+                'incremental_penalty_amount' => (float) ($setting?->early_leave_incremental_penalty_amount ?? 15000),
+                'incremental_unit_minutes' => (int) ($setting?->early_leave_incremental_unit_minutes ?? 30),
+            ],
+        ];
+    }
+
+    /**
+     * Normalize per-employee penalty override fields before persistence.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function normalizeOvertimeOverride(Request $request, array $validated, ?Employee $employee = null): array
+    {
+        $enabled = (bool) ($validated['override_overtime'] ?? $employee?->override_overtime ?? false);
+        $validated['override_overtime'] = $enabled;
+        if (! $enabled) {
+            $validated['overtime_settings'] = null;
+        } else {
+            $setting = CompanySetting::query()->where('user_id', $request->user()->accountOwnerId())->first();
+            $validated['overtime_settings'] = array_replace(
+                \App\Support\EmployeeOvertimeRules::companyDefaults($setting),
+                $employee?->overtime_settings ?? [],
+                array_filter($validated['overtime_settings'] ?? [], fn ($value) => $value !== null),
+            );
+        }
+
+        return $validated;
+    }
+
+    private function normalizePenaltyOverrides(Request $request, array $validated, ?Employee $employee = null): array
+    {
+        $defaults = [
+            'late' => [
+                'tolerance_minutes' => 15,
+                'base_penalty_minutes' => 15,
+                'base_penalty_amount' => 0.0,
+                'incremental_penalty_amount' => 0.0,
+                'incremental_unit_minutes' => 1,
+            ],
+            'early_leave' => [
+                'tolerance_minutes' => 0,
+                'base_penalty_minutes' => 30,
+                'base_penalty_amount' => 25000.0,
+                'incremental_penalty_amount' => 15000.0,
+                'incremental_unit_minutes' => 30,
+            ],
+        ];
+
+        foreach (['late', 'early_leave'] as $prefix) {
+            $overrideKey = "override_{$prefix}_penalty";
+            $override = $request->has($overrideKey)
+                ? $request->boolean($overrideKey)
+                : (bool) ($employee?->{$overrideKey} ?? false);
+
+            $validated[$overrideKey] = $override;
+
+            if (! $override) {
+                $validated["{$prefix}_penalty_enabled"] = null;
+                $validated["{$prefix}_tolerance_minutes"] = null;
+                $validated["{$prefix}_penalty_type"] = null;
+                $validated["{$prefix}_penalty_tiers"] = null;
+                $validated["{$prefix}_base_penalty_minutes"] = null;
+                $validated["{$prefix}_base_penalty_amount"] = null;
+                $validated["{$prefix}_incremental_penalty_amount"] = null;
+                $validated["{$prefix}_incremental_unit_minutes"] = null;
+
+                continue;
+            }
+
+            $enabledKey = "{$prefix}_penalty_enabled";
+            $validated[$enabledKey] = $request->has($enabledKey)
+                ? $request->boolean($enabledKey)
+                : (bool) ($employee?->{$enabledKey} ?? false);
+
+            $typeKey = "{$prefix}_penalty_type";
+            $validated[$typeKey] = in_array($validated[$typeKey] ?? null, ['tiered', 'progressive'], true)
+                ? $validated[$typeKey]
+                : ($employee?->{$typeKey} ?? 'tiered');
+
+            $toleranceKey = "{$prefix}_tolerance_minutes";
+            $validated[$toleranceKey] = (int) ($validated[$toleranceKey] ?? $employee?->{$toleranceKey} ?? $defaults[$prefix]['tolerance_minutes']);
+
+            $tiersKey = "{$prefix}_penalty_tiers";
+            $validated[$tiersKey] = array_values((array) ($validated[$tiersKey] ?? $employee?->{$tiersKey} ?? []));
+
+            $baseMinKey = "{$prefix}_base_penalty_minutes";
+            $validated[$baseMinKey] = (int) ($validated[$baseMinKey] ?? $employee?->{$baseMinKey} ?? $defaults[$prefix]['base_penalty_minutes']);
+
+            $baseAmtKey = "{$prefix}_base_penalty_amount";
+            $validated[$baseAmtKey] = (float) ($validated[$baseAmtKey] ?? $employee?->{$baseAmtKey} ?? $defaults[$prefix]['base_penalty_amount']);
+
+            $incAmtKey = "{$prefix}_incremental_penalty_amount";
+            $validated[$incAmtKey] = (float) ($validated[$incAmtKey] ?? $employee?->{$incAmtKey} ?? $defaults[$prefix]['incremental_penalty_amount']);
+
+            $incUnitKey = "{$prefix}_incremental_unit_minutes";
+            $validated[$incUnitKey] = max(1, (int) ($validated[$incUnitKey] ?? $employee?->{$incUnitKey} ?? $defaults[$prefix]['incremental_unit_minutes']));
+        }
 
         return $validated;
     }

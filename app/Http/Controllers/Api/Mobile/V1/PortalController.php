@@ -12,7 +12,6 @@ use App\Models\EmployeeAttendance;
 use App\Models\EmployeeLeaveBalance;
 use App\Models\EmployeeSchedule;
 use App\Models\EmployeeSurvey;
-use App\Models\EmployeeSurveyResponse;
 use App\Models\LeaveRequest;
 use App\Models\NotificationAnnouncement;
 use App\Models\OvertimeRequest;
@@ -24,6 +23,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class PortalController extends Controller
 {
@@ -33,6 +33,10 @@ class PortalController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $view = $request->validate(['view' => ['nullable', Rule::in(['full', 'home', 'attendance', 'context'])]])['view'] ?? 'full';
+        $includeHome = in_array($view, ['full', 'home'], true);
+        $includeAttendance = $view !== 'context';
+        $includePolicy = in_array($view, ['full', 'attendance'], true);
         $employee = $this->resolveSelfServiceEmployee($user);
         $timezone = $this->deviceTimezone($request, $employee?->timezone);
 
@@ -58,157 +62,143 @@ class PortalController extends Controller
             ->first();
 
         if ($employee) {
-            $todayAttendance = EmployeeAttendance::query()
-                ->with(['shift:id,code,name,start_time,end_time,is_day_off'])
-                ->where('employee_id', $employee->id)
-                ->whereDate('attendance_date', $today->toDateString())
-                ->first();
-
-            $openAttendance = EmployeeAttendance::query()
-                ->with(['shift:id,code,name,start_time,end_time,is_day_off'])
-                ->where('employee_id', $employee->id)
-                ->whereNull('check_out_at')
-                ->whereDate('attendance_date', '>=', $today->copy()->subDay()->toDateString())
-                ->orderByDesc('attendance_date')
-                ->orderByDesc('id')
-                ->get()
-                ->first(fn (EmployeeAttendance $attendance): bool => $this->isCurrentOpenAttendance($attendance, Carbon::now($timezone), $timezone));
-
-            $todayShift = EmployeeSchedule::query()
-                ->with(['employee:id,employee_code,first_name,last_name'])
-                ->where('employee_id', $employee->id)
-                ->whereDate('work_date', $today->toDateString())
-                ->first();
-
             $availableShifts = WorkShift::query()
                 ->where('user_id', $user->accountOwnerId())
                 ->orderBy('name')
                 ->get(['id', 'code', 'name', 'start_time', 'end_time', 'is_day_off']);
 
-            $todayShiftOption = $todayShift?->shift_code
-                ? $availableShifts->firstWhere('code', $todayShift->shift_code)
-                : null;
+            if ($includeAttendance) {
+                $todayAttendance = EmployeeAttendance::query()
+                    ->with(['shift:id,code,name,start_time,end_time,is_day_off'])
+                    ->where('employee_id', $employee->id)
+                    ->where('attendance_date', '>=', $today->toDateString())
+                    ->where('attendance_date', '<', $today->copy()->addDay()->toDateString())
+                    ->first();
 
-            $annualLeaveBalance = EmployeeLeaveBalance::query()
-                ->where('employee_id', $employee->id)
-                ->where('leave_type', 'annual')
-                ->where('year', $today->year)
-                ->first();
+                $openAttendance = EmployeeAttendance::query()
+                    ->with(['shift:id,code,name,start_time,end_time,is_day_off'])
+                    ->where('employee_id', $employee->id)
+                    ->whereNull('check_out_at')
+                    ->where('attendance_date', '>=', $today->copy()->subDay()->toDateString())
+                    ->orderByDesc('attendance_date')
+                    ->orderByDesc('id')
+                    ->get()
+                    ->first(fn (EmployeeAttendance $attendance): bool => $this->isCurrentOpenAttendance($attendance, Carbon::now($timezone), $timezone));
 
-            $sickLeaveBalance = EmployeeLeaveBalance::query()
-                ->where('employee_id', $employee->id)
-                ->where('leave_type', 'sick')
-                ->where('year', $today->year)
-                ->first();
+                $todayShift = EmployeeSchedule::query()
+                    ->where('employee_id', $employee->id)
+                    ->where('work_date', '>=', $today->toDateString())
+                    ->where('work_date', '<', $today->copy()->addDay()->toDateString())
+                    ->first();
 
-            $annualLeaveDays = $annualLeaveBalance?->remainingBalance() ?? 0.0;
-            $sickLeaveDays = $sickLeaveBalance?->remainingBalance() ?? 0.0;
+                $todayShiftOption = $todayShift?->shift_code
+                    ? $availableShifts->firstWhere('code', $todayShift->shift_code)
+                    : null;
 
-            [$periodStart, $periodEnd] = app(\App\Services\PayrollGenerationService::class)->calculatePeriodDates(
-                $period,
-                $companySetting,
-            );
-            $attendancePenalty = (float) EmployeeAttendance::query()
-                ->where('employee_id', $employee->id)
-                ->whereBetween('attendance_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
-                ->get()
-                ->sum(function (EmployeeAttendance $att) use ($companySetting, $employee): float {
-                    return app(\App\Services\AttendanceStatusService::class)->calculateLatePenaltyForAttendance(
-                        $att,
-                        $companySetting,
-                        $employee,
-                        syncAttendanceRecord: true,
-                    );
-                });
+            }
+            if ($includeHome) {
+                $leaveBalances = EmployeeLeaveBalance::query()
+                    ->where('employee_id', $employee->id)
+                    ->whereIn('leave_type', ['annual', 'sick'])
+                    ->where('year', $today->year)
+                    ->get()->keyBy('leave_type');
+                $annualLeaveDays = $leaveBalances->get('annual')?->remainingBalance() ?? 0.0;
+                $sickLeaveDays = $leaveBalances->get('sick')?->remainingBalance() ?? 0.0;
 
-            $upcomingLeaves = LeaveRequest::query()
-                ->where('employee_id', $employee->id)
-                ->whereIn('status', ['pending', 'approved'])
-                ->whereDate('end_date', '>=', $today->toDateString())
-                ->whereDate('start_date', '<=', $today->copy()->addDays(7)->toDateString())
-                ->orderBy('start_date')
-                ->limit(3)
-                ->get();
+                [$periodStart, $periodEnd] = app(\App\Services\PayrollGenerationService::class)->calculatePeriodDates(
+                    $period,
+                    $companySetting,
+                );
+                // Recalculation belongs to attendance/sync/payroll writes, not every HOME read.
+                $attendancePenalty = (bool) ($employee->is_whitelisted ?? false) ? 0.0 : (float) EmployeeAttendance::query()
+                    ->where('employee_id', $employee->id)
+                    ->where('attendance_date', '>=', $periodStart->toDateString())
+                    ->where('attendance_date', '<', $periodEnd->copy()->addDay()->toDateString())
+                    ->sum('late_penalty');
 
-            $todayOvertimes = OvertimeRequest::query()
-                ->where('employee_id', $employee->id)
-                ->whereDate('work_date', $today->toDateString())
-                ->orderBy('start_time')
-                ->limit(2)
-                ->get();
+                $upcomingLeaves = LeaveRequest::query()
+                    ->where('employee_id', $employee->id)
+                    ->whereIn('status', ['pending', 'approved'])
+                    ->where('end_date', '>=', $today->toDateString())
+                    ->where('start_date', '<', $today->copy()->addDays(8)->toDateString())
+                    ->orderBy('start_date')
+                    ->limit(3)
+                    ->get();
 
-            $payrollRun = PayrollRun::query()
-                ->with([
-                    'items' => fn ($query) => $query
-                        ->where('employee_id', $employee->id)
-                        ->with('employee:id,employee_code,first_name,last_name'),
-                ])
-                ->where('user_id', $employee->user_id)
-                ->where('period', $period)->released()
-                ->whereHas('items', fn ($q) => $q->where('employee_id', $employee->id))
-                ->latest('id')->first();
+                $todayOvertimes = OvertimeRequest::query()
+                    ->where('employee_id', $employee->id)
+                    ->where('work_date', '>=', $today->toDateString())
+                    ->where('work_date', '<', $today->copy()->addDay()->toDateString())
+                    ->orderBy('start_time')
+                    ->limit(2)
+                    ->get();
 
-            $payrollItem = $payrollRun?->items?->first();
+                $payrollRun = PayrollRun::query()
+                    ->with([
+                        'items' => fn ($query) => $query
+                            ->where('employee_id', $employee->id)
+                            ->select(['id', 'payroll_run_id', 'employee_id', 'net_salary']),
+                    ])
+                    ->where('user_id', $employee->user_id)
+                    ->where('period', $period)->released()
+                    ->whereHas('items', fn ($q) => $q->where('employee_id', $employee->id))
+                    ->latest('id')->first();
 
-            $announcements = NotificationAnnouncement::query()
-                ->where('status', 'published')
-                ->where('channel', 'portal')
-                ->where(function ($query) use ($employee): void {
-                    $query->where('audience', 'all');
+                $payrollItem = $payrollRun?->items?->first();
 
-                    if ($employee->is_active) {
-                        $query->orWhere('audience', 'active_employees');
-                    } else {
-                        $query->orWhere('audience', 'inactive_employees');
-                    }
-                })
-                ->where(function ($query) use ($today): void {
-                    $query->whereNull('publish_at')
-                        ->orWhere('publish_at', '<=', $today->copy()->endOfDay());
-                })
-                ->where(function ($query) use ($today): void {
-                    $query->whereNull('expires_at')
-                        ->orWhere('expires_at', '>=', $today->copy()->startOfDay());
-                })
-                ->latest('publish_at')
-                ->latest('id')
-                ->limit(3)
-                ->get();
+                $announcements = NotificationAnnouncement::query()
+                    ->where('status', 'published')
+                    ->where('channel', 'portal')
+                    ->where(function ($query) use ($employee): void {
+                        $query->where('audience', 'all');
 
-            $pendingSurveys = EmployeeSurvey::query()
-                ->where('status', 'active')
-                ->where(function ($query) use ($today): void {
-                    $query->whereNull('starts_at')
-                        ->orWhere('starts_at', '<=', $today->copy()->endOfDay());
-                })
-                ->where(function ($query) use ($today): void {
-                    $query->whereNull('ends_at')
-                        ->orWhere('ends_at', '>=', $today->copy()->startOfDay());
-                })
-                ->latest('starts_at')
-                ->latest('id')
-                ->get()
-                ->reject(function (EmployeeSurvey $survey) use ($employee): bool {
-                    if ($survey->is_anonymous) {
-                        return false;
-                    }
+                        if ($employee->is_active) {
+                            $query->orWhere('audience', 'active_employees');
+                        } else {
+                            $query->orWhere('audience', 'inactive_employees');
+                        }
+                    })
+                    ->where(function ($query) use ($today): void {
+                        $query->whereNull('publish_at')
+                            ->orWhere('publish_at', '<=', $today->copy()->endOfDay());
+                    })
+                    ->where(function ($query) use ($today): void {
+                        $query->whereNull('expires_at')
+                            ->orWhere('expires_at', '>=', $today->copy()->startOfDay());
+                    })
+                    ->latest('publish_at')
+                    ->latest('id')
+                    ->limit(3)
+                    ->get();
 
-                    return EmployeeSurveyResponse::query()
-                        ->where('employee_survey_id', $survey->id)
-                        ->where('employee_id', $employee->id)
-                        ->exists();
-                })
-                ->take(2)
-                ->values();
+                $pendingSurveys = EmployeeSurvey::query()
+                    ->where('status', 'active')
+                    ->where(function ($query) use ($today): void {
+                        $query->whereNull('starts_at')
+                            ->orWhere('starts_at', '<=', $today->copy()->endOfDay());
+                    })
+                    ->where(function ($query) use ($today): void {
+                        $query->whereNull('ends_at')
+                            ->orWhere('ends_at', '>=', $today->copy()->startOfDay());
+                    })
+                    ->latest('starts_at')
+                    ->latest('id')
+                    ->where(function ($query) use ($employee): void {
+                        $query->where('is_anonymous', true)
+                            ->orWhereDoesntHave('responses', fn ($responses) => $responses->where('employee_id', $employee->id));
+                    })
+                    ->limit(2)
+                    ->get();
 
-            $assignedAssets = CompanyAssetAssignment::query()
-                ->with('asset:id,name,asset_code,category')
-                ->where('employee_id', $employee->id)
-                ->whereNull('returned_at')
-                ->latest('issued_at')
-                ->latest('id')
-                ->limit(2)
-                ->get();
+                $assignedAssets = CompanyAssetAssignment::query()
+                    ->with('asset:id,name,asset_code,category')
+                    ->where('employee_id', $employee->id)
+                    ->whereNull('returned_at')
+                    ->latest('issued_at')
+                    ->latest('id')
+                    ->limit(2)
+                    ->get();
+            }
         }
 
         $timeline = collect();
@@ -303,7 +293,14 @@ class PortalController extends Controller
 
         $hasApprovalLine = $employee ? app(\App\Services\ApprovalWorkflowService::class)->hasApprovalLine($employee) : false;
 
-        return $this->success([
+        $kasbonEnabled = (bool) ($companySetting?->portal_kasbon_enabled ?? true);
+        $backupEnabled = (bool) ($companySetting?->backup_attendance_enabled ?? true);
+
+        $inbox = $employee && $includeHome ? app(\App\Services\EmployeeInAppNotificationService::class)->inbox($user->accountOwnerId(), $employee->id) : ['items' => collect(), 'unread_count' => 0];
+        $payload = [
+            'work_hour_quota' => $includeHome && $employee ? app(\App\Services\QuotaEarlyLeaveService::class)->summary($employee) : null,
+            'notifications' => $inbox['items'],
+            'notification_unread_count' => $inbox['unread_count'],
             'user' => $this->userPayload($user),
             'company' => [
                 'name' => $companySetting?->name,
@@ -313,26 +310,7 @@ class PortalController extends Controller
                 'date' => $today->toDateString(),
                 'formatted' => $today->locale('id')->translatedFormat('l, d F'),
             ],
-            'employee' => $employee ? [
-                'id' => $employee->id,
-                'employee_code' => $employee->employee_code,
-                'full_name' => $employee->full_name,
-                'email' => $employee->email,
-                'employment_status' => $employee->employment_status,
-                'employment_type' => $employee->employment_type,
-                'is_wfa' => $employee->is_wfa,
-                'face_enrolled' => ! empty($employee->face_embedding),
-                'face_embedding' => $employee->face_embedding,
-                'face_photo_url' => $employee->face_photo_url,
-                'division' => $employee->division ? [
-                    'id' => $employee->division->id,
-                    'name' => $employee->division->name,
-                ] : null,
-                'position' => $employee->position ? [
-                    'id' => $employee->position->id,
-                    'name' => $employee->position->name,
-                ] : null,
-            ] : null,
+            'employee' => $this->employeePayload($employee, $includePolicy),
             'quick_action' => [
                 'shift' => $todayShift ? [
                     'id' => $todayShiftOption?->id ?? $todayShift->id,
@@ -355,6 +333,9 @@ class PortalController extends Controller
                         'is_day_off' => $todayAttendance->shift->is_day_off,
                     ] : null,
                     'check_in_at' => $this->localTimestamp($todayAttendance->check_in_at, $timezone),
+                    'break_start_at' => $this->localTimestamp($todayAttendance->break_start_at, $timezone),
+                    'break_end_at' => $this->localTimestamp($todayAttendance->break_end_at, $timezone),
+                    'break_duration_minutes' => $todayAttendance->break_duration_minutes,
                     'check_out_at' => $this->localTimestamp($todayAttendance->check_out_at, $timezone),
                     'notes' => $todayAttendance->notes,
                 ] : null,
@@ -371,6 +352,9 @@ class PortalController extends Controller
                         'is_day_off' => $openAttendance->shift->is_day_off,
                     ] : null,
                     'check_in_at' => $this->localTimestamp($openAttendance->check_in_at, $timezone),
+                    'break_start_at' => $this->localTimestamp($openAttendance->break_start_at, $timezone),
+                    'break_end_at' => $this->localTimestamp($openAttendance->break_end_at, $timezone),
+                    'break_duration_minutes' => $openAttendance->break_duration_minutes,
                     'check_out_at' => $this->localTimestamp($openAttendance->check_out_at, $timezone),
                     'check_in_latitude' => $openAttendance->check_in_latitude,
                     'check_in_longitude' => $openAttendance->check_in_longitude,
@@ -378,8 +362,20 @@ class PortalController extends Controller
                     'check_out_longitude' => $openAttendance->check_out_longitude,
                     'notes' => $openAttendance->notes,
                 ] : null,
+                'break_tracking_enabled' => (bool) ($companySetting?->break_tracking_enabled ?? false),
                 'can_clock_in' => $employee !== null && $openAttendance === null && $todayAttendance === null,
                 'can_clock_out' => $openAttendance !== null,
+                'can_start_break' => (bool) ($companySetting?->break_tracking_enabled ?? false)
+                    && $openAttendance !== null
+                    && $openAttendance->check_in_at !== null
+                    && $openAttendance->check_out_at === null
+                    && $openAttendance->break_start_at === null,
+                'can_end_break' => (bool) ($companySetting?->break_tracking_enabled ?? false)
+                    && $openAttendance !== null
+                    && $openAttendance->check_in_at !== null
+                    && $openAttendance->check_out_at === null
+                    && $openAttendance->break_start_at !== null
+                    && $openAttendance->break_end_at === null,
                 'hint' => $employee
                     ? ($openAttendance
                         ? 'Masih ada absensi yang belum pulang.'
@@ -427,10 +423,13 @@ class PortalController extends Controller
             ])->values(),
             'attendance_policy' => [
                 'mode' => ($employee?->is_wfa || (bool) ($todayShift?->is_wfa)) ? 'wfa' : 'onsite',
+                'is_whitelisted' => (bool) ($employee?->is_whitelisted ?? false),
+                'attendance_required' => ! (bool) ($employee?->is_whitelisted ?? false),
                 'employee_timezone' => $employee?->timezone,
                 'active_timezone' => $timezone,
                 'radius_meters' => (int) ($companySetting?->attendance_radius_meters ?? 100),
                 'require_face_recognition' => (bool) ($companySetting?->require_face_recognition ?? false),
+                'require_attendance_photo' => (bool) ($companySetting?->require_attendance_photo ?? false),
                 'primary_location' => $companySetting?->location_latitude !== null && $companySetting?->location_longitude !== null ? [
                     'name' => $companySetting->location_name ?: 'Lokasi utama',
                     'address' => $companySetting->location_address,
@@ -438,7 +437,7 @@ class PortalController extends Controller
                     'longitude' => (float) $companySetting->location_longitude,
                     'radius_meters' => (int) ($companySetting->attendance_radius_meters ?? 100),
                 ] : null,
-                'locations' => $this->attendanceLocationsForEmployee($employee, $companySetting),
+                'locations' => $includePolicy ? $this->attendanceLocationsForEmployee($employee, $companySetting) : collect(),
             ],
             'shift_options' => $availableShifts->map(fn (WorkShift $shift) => [
                 'id' => $shift->id,
@@ -453,9 +452,13 @@ class PortalController extends Controller
                 ->take(6)
                 ->values(),
             'features' => [
-                'kasbon' => CompanySetting::portalKasbonEnabledFor($user),
+                'exit_checklist' => $employee && \App\Models\EmployeeChecklist::forAccount((int) $employee->user_id)->where('employee_id', $employee->id)->where('type', 'offboarding')->exists(),
+                'business_travel' => (bool) $companySetting?->business_travel_enabled,
+                'medical_benefits' => (bool) $companySetting?->medical_benefits_enabled,
+                'company_savings' => (bool) $companySetting?->company_saving_enabled,
+                'kasbon' => $kasbonEnabled,
                 'approvals' => $hasApprovalLine,
-                'backup_attendance' => CompanySetting::backupAttendanceEnabledFor($user),
+                'backup_attendance' => $backupEnabled,
             ],
             'overtime_events' => collect($companySetting?->overtime_events ?? [])
                 ->filter(function (array $event) use ($employee) {
@@ -470,16 +473,19 @@ class PortalController extends Controller
                 ->all(),
             'links' => array_filter([
                 'attendance' => route('portal.attendance'),
-                'backup_attendance' => CompanySetting::backupAttendanceEnabledFor($user)
+                'backup_attendance' => $backupEnabled
                     ? route('portal.backup-attendance')
                     : null,
-                'schedules' => route('portal.attendance'),
+                'schedules' => route('portal.schedules'),
+                'company_savings' => route('portal.company-savings'),
                 'leaves' => route('portal.leaves'),
                 'overtimes' => route('portal.overtimes'),
-                'kasbons' => CompanySetting::portalKasbonEnabledFor($user)
+                'kasbons' => $kasbonEnabled
                     ? route('portal.kasbons')
                     : null,
                 'reimbursements' => route('portal.reimbursements'),
+                'business_trips' => $companySetting?->business_travel_enabled ? '/portal/business-trips' : null,
+                'exit_checklist' => '/portal/exit-checklist',
                 'payroll' => route('portal.payroll'),
                 'activity' => route('portal.activity'),
                 'client_visits' => route('portal.activity.client-visits'),
@@ -488,13 +494,59 @@ class PortalController extends Controller
                 'approvals' => $hasApprovalLine ? route('portal.approvals') : null,
                 'profile' => route('portal.profile'),
                 'dashboard' => route('portal.index'),
-                ]),
-        ]);
+            ]),
+        ];
+        if (! $includeHome) {
+            foreach (['cards', 'announcements', 'surveys', 'assets', 'timeline', 'notifications', 'notification_unread_count'] as $key) {
+                unset($payload[$key]);
+            }
+        }
+        if (! $includePolicy) {
+            unset($payload['attendance_policy']);
+        }
+        if (! $includeAttendance) {
+            unset($payload['quick_action']);
+        }
+
+        return $this->success($payload);
     }
 
     /**
      * @return array<string, mixed>
      */
+    private function employeePayload(?Employee $employee, bool $includeEmbedding): ?array
+    {
+        if (! $employee) {
+            return null;
+        }
+        $payload = [
+            'id' => $employee->id,
+            'employee_code' => $employee->employee_code,
+            'full_name' => $employee->full_name,
+            'email' => $employee->email,
+            'employment_status' => $employee->employment_status,
+            'employment_type' => $employee->employment_type,
+            'is_wfa' => $employee->is_wfa,
+            'is_whitelisted' => (bool) ($employee->is_whitelisted ?? false),
+            'face_enrolled' => ! empty($employee->face_embedding),
+            'face_embedding' => $employee->face_embedding,
+            'face_photo_url' => $employee->face_photo_url,
+            'division' => $employee->division ? [
+                'id' => $employee->division->id,
+                'name' => $employee->division->name,
+            ] : null,
+            'position' => $employee->position ? [
+                'id' => $employee->position->id,
+                'name' => $employee->position->name,
+            ] : null,
+        ];
+        if (! $includeEmbedding) {
+            unset($payload['face_embedding']);
+        }
+
+        return $payload;
+    }
+
     private function userPayload(User $user): array
     {
         return [

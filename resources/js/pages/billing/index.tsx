@@ -6,7 +6,6 @@ import {
     Clock,
     CreditCard,
     Download,
-    FileText,
     Lock,
     Receipt,
     Sparkles,
@@ -45,6 +44,17 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import AppLayout from '@/layouts/app-layout';
+import {
+    BASIC_FEATURES,
+    CORPORATE_FEATURES,
+    FREE_TRIAL_FEATURES,
+    PLUS_FEATURES,
+    PRICE_CORE,
+    PRICE_CORPORATE,
+    PRICE_PLUS,
+    getPlanPrice,
+    type PlanSlug,
+} from '@/config/plans';
 import { formatDeviceDateTime } from '@/lib/utils';
 import type { BreadcrumbItem, SubscriptionInfo } from '@/types';
 
@@ -53,7 +63,7 @@ import type { BreadcrumbItem, SubscriptionInfo } from '@/types';
 type Invoice = {
     id: number;
     invoice_number: string;
-    plan_slug: 'free' | 'core' | 'plus';
+    plan_slug: PlanSlug;
     employee_count: number;
     amount: number;
     status: 'pending' | 'paid' | 'expired' | 'cancelled';
@@ -90,9 +100,6 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Billing & Langganan', href: '/billing' },
 ];
 
-const PRICE_CORE = 2900;
-const PRICE_PLUS = 7500;
-
 type PaymentMethod =
     | 'cimb_niaga_va'
     | 'bni_va'
@@ -122,6 +129,7 @@ const planLabels: Record<string, string> = {
     free: 'Free Trial',
     core: 'Basic',
     plus: 'Plus',
+    corporate: 'Corporate',
 };
 
 const statusConfig: Record<
@@ -195,14 +203,20 @@ function SubscriptionBanner({ sub }: { sub: SubscriptionInfo }) {
         const pct = sub.max_employees
             ? Math.min(100, (sub.employee_count / sub.max_employees) * 100)
             : 0;
+        const isLowDays = sub.days_remaining > 0 && sub.days_remaining < 14;
         return (
-            <div className="rounded-lg border bg-card p-4">
+            <div
+                className={`rounded-lg border p-4 ${isLowDays ? 'border-red-200 bg-red-50/70' : 'bg-card'}`}
+            >
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         <Clock className="size-5 text-muted-foreground" />
                         <span className="font-medium">Free Trial 30 Hari</span>
                         {sub.days_remaining > 0 && (
-                            <Badge variant="secondary">
+                            <Badge
+                                variant="secondary"
+                                className={`px-3 py-1 text-sm font-semibold ${isLowDays ? 'border-red-200 bg-red-100 text-red-800' : ''}`}
+                            >
                                 {sub.days_remaining} hari tersisa
                             </Badge>
                         )}
@@ -256,7 +270,7 @@ function SubscriptionBanner({ sub }: { sub: SubscriptionInfo }) {
 type UpgradeDialogProps = {
     open: boolean;
     onClose: () => void;
-    planSlug: 'core' | 'plus';
+    planSlug: Exclude<PlanSlug, 'free'>;
     defaultEmployees: number;
     invoiceStoreUrl: string;
 };
@@ -268,8 +282,8 @@ function UpgradeDialog({
     defaultEmployees,
     invoiceStoreUrl,
 }: UpgradeDialogProps) {
-    const price = planSlug === 'core' ? PRICE_CORE : PRICE_PLUS;
-    const planLabel = planSlug === 'core' ? 'Basic' : 'Plus';
+    const price = getPlanPrice(planSlug);
+    const planLabel = planLabels[planSlug] ?? planSlug;
 
     const { data, errors } = useForm({
         plan_slug: planSlug,
@@ -479,25 +493,9 @@ function UploadProofDialog({
 
 // ── Plan Features ─────────────────────────────────────────────────────────────
 
-const coreFeaturesIncluded = [
-    'Manajemen Karyawan',
-    'Kehadiran & Absensi',
-    'Jadwal Kerja',
-    'Cuti & Izin',
-    'Lembur',
-    'Penggajian',
-    'Notifikasi',
-    'Survey',
-    'Struktur Organisasi',
-];
+const coreFeaturesIncluded = BASIC_FEATURES;
 
-const coreFeatureLocked = [
-    'Rekrutmen',
-    'Performance',
-    'Kasbon',
-    'Asset Management',
-];
-const plusFeatures = [...coreFeaturesIncluded, ...coreFeatureLocked];
+const plusFeatures = PLUS_FEATURES;
 
 // ── Plan Card ─────────────────────────────────────────────────────────────────
 
@@ -710,7 +708,7 @@ function InvoiceTable({
                                                 variant="outline"
                                                 className="h-8 gap-1.5 px-2.5 text-xs"
                                                 asChild
-                                                title="Unduh Invoice PDF"
+                                                title={inv.status === 'paid' ? 'Unduh Receipt PDF' : 'Unduh Invoice PDF'}
                                             >
                                                 <a
                                                     href={downloadUrlTemplate.replace(
@@ -836,9 +834,10 @@ function InvoiceTable({
 export default function BillingPage() {
     const { subscription, invoices, employee_count, billing_urls } =
         usePage<PageProps>().props;
-    const [upgradeDialog, setUpgradeDialog] = useState<'core' | 'plus' | null>(
+    const [upgradeDialog, setUpgradeDialog] = useState<'core' | 'plus' | 'corporate' | null>(
         null,
     );
+    const [planModalOpen, setPlanModalOpen] = useState(false);
 
     const employeeCount = employee_count ?? subscription?.employee_count ?? 0;
     const currentPlan = subscription?.plan_slug ?? 'free';
@@ -848,37 +847,37 @@ export default function BillingPage() {
             <Head title="Billing & Langganan" />
 
             <div className="space-y-6 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h1 className="text-xl font-semibold tracking-tight">
+                            Billing &amp; Langganan
+                        </h1>
+                        <p className="text-sm text-muted-foreground">
+                            Kelola paket langganan dan riwayat tagihan perusahaan Anda.
+                        </p>
+                    </div>
+                    <Button type="button" onClick={() => setPlanModalOpen(true)}>
+                        Pilih Paket
+                    </Button>
+                </div>
+
                 {subscription && <SubscriptionBanner sub={subscription} />}
 
-                <section>
-                    <h2 className="mb-3 text-base font-semibold">
-                        Paket Langganan
-                    </h2>
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Dialog open={planModalOpen} onOpenChange={setPlanModalOpen}>
+                    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
+                        <DialogHeader>
+                            <DialogTitle>Pilih Paket Langganan</DialogTitle>
+                            <DialogDescription>
+                                Pilih paket yang sesuai dengan kebutuhan operasional perusahaan Anda.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <PlanCard
                             title="Free Trial"
                             priceLabel="Gratis"
                             badge="30 HARI"
                             badgeVariant="secondary"
-                            features={[
-                                'Manajemen Karyawan',
-                                'Kehadiran & Absensi',
-                                'Jadwal Kerja',
-                                'Cuti & Izin',
-                                'Lembur',
-                                'Notifikasi',
-                                'Survey',
-                                'Struktur Organisasi',
-                                'Maks. 10 karyawan',
-                                'Maks. 30 hari',
-                            ]}
-                            lockedFeatures={[
-                                'Rekrutmen',
-                                'Performance',
-                                'Penggajian',
-                                'Kasbon',
-                                'Asset Management',
-                            ]}
+                            features={FREE_TRIAL_FEATURES}
                             isActive={currentPlan === 'free'}
                         />
 
@@ -890,12 +889,14 @@ export default function BillingPage() {
                                 employeeCount * PRICE_CORE,
                             )}
                             features={coreFeaturesIncluded}
-                            lockedFeatures={coreFeatureLocked}
                             isActive={
                                 currentPlan === 'core' &&
                                 subscription?.status === 'active'
                             }
-                            onSelect={() => setUpgradeDialog('core')}
+                            onSelect={() => {
+                                setPlanModalOpen(false);
+                                setUpgradeDialog('core');
+                            }}
                         />
 
                         <PlanCard
@@ -912,8 +913,29 @@ export default function BillingPage() {
                                 currentPlan === 'plus' &&
                                 subscription?.status === 'active'
                             }
-                            onSelect={() => setUpgradeDialog('plus')}
+                            onSelect={() => {
+                                setPlanModalOpen(false);
+                                setUpgradeDialog('plus');
+                            }}
                             highlight
+                        />
+
+                        <PlanCard
+                            title="Corporate"
+                            priceLabel={fmt.format(PRICE_CORPORATE)}
+                            priceDetail="/ karyawan / bulan"
+                            estimatedTotal={fmt.format(
+                                employeeCount * PRICE_CORPORATE,
+                            )}
+                            features={CORPORATE_FEATURES}
+                            isActive={
+                                currentPlan === 'corporate' &&
+                                subscription?.status === 'active'
+                            }
+                            onSelect={() => {
+                                setPlanModalOpen(false);
+                                setUpgradeDialog('corporate');
+                            }}
                         />
                     </div>
                     <p className="mt-3 text-xs text-muted-foreground">
@@ -921,7 +943,8 @@ export default function BillingPage() {
                         Harga belum termasuk PPN. Pembayaran via transfer bank.
                         Invoice dibuat setelah konfirmasi.
                     </p>
-                </section>
+                    </DialogContent>
+                </Dialog>
 
                 <section>
                     <h2 className="mb-3 text-base font-semibold">
@@ -941,7 +964,7 @@ export default function BillingPage() {
                 </section>
             </div>
 
-            {(upgradeDialog === 'core' || upgradeDialog === 'plus') && (
+            {upgradeDialog !== null && (
                 <UpgradeDialog
                     open={upgradeDialog !== null}
                     onClose={() => setUpgradeDialog(null)}

@@ -3,6 +3,7 @@ import {
     CalendarDays,
     ChevronRight,
     Clock3,
+    Coffee,
     History,
     RefreshCw,
 } from 'lucide-react';
@@ -40,6 +41,9 @@ type AttendanceItem = {
     attendance_date: string;
     status: string;
     check_in_at: string | null;
+    break_start_at?: string | null;
+    break_end_at?: string | null;
+    break_duration_minutes?: number | null;
     check_out_at: string | null;
     notes: string | null;
     late_minutes?: number | null;
@@ -68,6 +72,9 @@ type PortalSummary = {
             status: string;
             shift: ShiftPayload | null;
             check_in_at: string | null;
+            break_start_at?: string | null;
+            break_end_at?: string | null;
+            break_duration_minutes?: number | null;
             check_out_at: string | null;
             notes: string | null;
         } | null;
@@ -77,9 +84,15 @@ type PortalSummary = {
             status: string;
             shift: ShiftPayload | null;
             check_in_at: string | null;
+            break_start_at?: string | null;
+            break_end_at?: string | null;
+            break_duration_minutes?: number | null;
             check_out_at: string | null;
             notes: string | null;
         } | null;
+        break_tracking_enabled?: boolean;
+        can_start_break?: boolean;
+        can_end_break?: boolean;
         hint: string;
     };
     links: PortalLinkMap;
@@ -122,10 +135,13 @@ const formatLateMinutes = (minutes: number | null | undefined): string => {
 
 export default function PortalAttendancePage({ pageTitle }: Props) {
     const [portal, setPortal] = useState<PortalSummary | null>(null);
-    const [attendance, setAttendance] = useState<AttendancePayload | null>(null);
+    const [attendance, setAttendance] = useState<AttendancePayload | null>(
+        null,
+    );
     const [period, setPeriod] = useState(localMonthString());
     const [isLoading, setIsLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
+    const [isBreakSubmitting, setIsBreakSubmitting] = useState(false);
 
     const loadData = useCallback(async () => {
         setIsLoading(true);
@@ -133,7 +149,7 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
 
         try {
             const [portalResponse, attendanceResponse] = await Promise.all([
-                requestApi<PortalSummary>('/portal/api/summary'),
+                requestApi<PortalSummary>('/portal/api/summary?view=attendance'),
                 requestApi<AttendancePayload>(
                     `/portal/api/attendances?period=${period}&per_page=31`,
                 ),
@@ -184,8 +200,43 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
         void loadData();
     };
 
+    const handleBreakAction = async (phase: 'start' | 'end') => {
+        if (!todayAttendance?.id || isBreakSubmitting) {
+            return;
+        }
+        setIsBreakSubmitting(true);
+        try {
+            const endpoint =
+                phase === 'start'
+                    ? `/portal/api/attendances/${todayAttendance.id}/break-start`
+                    : `/portal/api/attendances/${todayAttendance.id}/break-end`;
+            const response = await requestApi<AttendanceItem>(endpoint, 'POST');
+            notifyPortal(
+                'success',
+                response.message ||
+                    (phase === 'start'
+                        ? 'Mulai istirahat berhasil dicatat.'
+                        : 'Selesai istirahat berhasil dicatat.'),
+            );
+            await loadData();
+        } catch (breakError) {
+            notifyPortal(
+                'error',
+                breakError instanceof Error
+                    ? translatePortalError(
+                          breakError.message,
+                          'Gagal mencatat istirahat.',
+                      )
+                    : 'Gagal mencatat istirahat.',
+            );
+        } finally {
+            setIsBreakSubmitting(false);
+        }
+    };
+
     return (
         <PortalShell
+            homeStyle
             title={pageTitle}
             eyebrow="Jadwal & Absensi"
             description="Pantau shift kerja, ringkasan kehadiran bulanan, dan riwayat absensi Anda."
@@ -200,18 +251,25 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
             }
         >
             {/* Shift Hari Ini Hero Card */}
-            <section className="portal-material rounded-[var(--portal-radius-surface)] border p-4.5">
-                <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                        <span className="portal-primary-soft inline-flex size-11 shrink-0 items-center justify-center rounded-xl">
-                            <CalendarClock className="portal-primary-text size-5.5" />
-                        </span>
+            <section className="portal-workflow-surface rounded-[var(--portal-radius-surface)] border p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
                         <div className="min-w-0">
                             <p className="text-xs font-medium text-[var(--portal-color-muted)]">
-                                Shift Hari Ini
+                                {new Intl.DateTimeFormat('id-ID', {
+                                    weekday: 'long',
+                                    day: 'numeric',
+                                    month: 'long',
+                                    year: 'numeric',
+                                }).format(new Date())}
                             </p>
                             <h2 className="portal-display mt-0.5 text-lg font-bold tracking-tight text-[var(--portal-color-ink)]">
-                                {todayShift?.name ?? 'Belum ada jadwal shift'}
+                                {isLoading
+                                    ? 'Memuat shift...'
+                                    : loadError
+                                      ? 'Shift belum termuat'
+                                      : (todayShift?.name ??
+                                        'Belum ada jadwal shift')}
                             </h2>
                             <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[var(--portal-color-muted)]">
                                 <Clock3 className="size-3.5 shrink-0" />
@@ -220,50 +278,101 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                         </div>
                     </div>
 
-                    <div className="shrink-0 text-right">
-                        {todayShift?.is_day_off ? (
+                    <div className="text-left sm:ml-auto sm:text-right">
+                        {isLoading ||
+                        loadError ? null : todayShift?.is_day_off ? (
                             <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
                                 Libur
                             </span>
                         ) : todayAttendance?.check_in_at ? (
                             <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-                                Sudah Masuk ({formatTime(todayAttendance.check_in_at)})
+                                Sudah Masuk (
+                                {formatTime(todayAttendance.check_in_at)})
                             </span>
                         ) : (
                             <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
                                 Belum Absen
                             </span>
                         )}
-                        {portal?.today?.formatted ? (
-                            <p className="mt-1 text-[11px] text-[var(--portal-color-muted)]">
-                                {portal.today.formatted}
-                            </p>
-                        ) : null}
                     </div>
                 </div>
 
                 {/* Schedule Quick Actions */}
-                <div className="mt-4 flex gap-2">
-                    <a
-                        href="/portal/shift-change"
-                        className="portal-primary-bg portal-pressable portal-focus-ring inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-[var(--portal-radius-control)] px-2 text-center text-sm font-bold"
-                    >
-                        <CalendarClock className="size-4 shrink-0" />
-                        <span>Ubah Jadwal</span>
-                    </a>
-                    <a
-                        href="/portal/attendance-request"
-                        className="portal-pressable portal-focus-ring inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-[var(--portal-radius-control)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] px-2 text-center text-sm font-bold text-[var(--portal-color-ink)]"
-                    >
-                        <Clock3 className="size-4 shrink-0" />
-                        <span>Req Absensi</span>
-                    </a>
+                {(portal?.quick_action.break_tracking_enabled ||
+                    todayAttendance?.break_start_at) && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--portal-radius-control)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface-raised)] px-3 py-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--portal-color-ink-soft)]">
+                            <Coffee className="size-3.5 text-amber-600" />
+                            Status Istirahat
+                        </span>
+                        <span className="portal-tabular font-semibold text-[var(--portal-color-ink)]">
+                            {todayAttendance?.break_start_at
+                                ? todayAttendance.break_end_at
+                                    ? `${formatTime(todayAttendance.break_start_at)} – ${formatTime(todayAttendance.break_end_at)}${
+                                          todayAttendance.break_duration_minutes !==
+                                              null &&
+                                          todayAttendance.break_duration_minutes !==
+                                              undefined
+                                              ? ` (${todayAttendance.break_duration_minutes} mnt)`
+                                              : ''
+                                      }`
+                                    : `Sedang istirahat sejak ${formatTime(todayAttendance.break_start_at)}`
+                                : 'Belum dicatat'}
+                        </span>
+                    </div>
+                )}
+
+                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {(portal?.quick_action.can_start_break ||
+                        portal?.quick_action.can_end_break) && (
+                        <button
+                            type="button"
+                            disabled={isBreakSubmitting}
+                            onClick={() =>
+                                void handleBreakAction(
+                                    portal.quick_action.can_start_break
+                                        ? 'start'
+                                        : 'end',
+                                )
+                            }
+                            className={`portal-pressable portal-focus-ring inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-[var(--portal-radius-control)] border px-3 text-center text-sm font-bold disabled:opacity-60 sm:col-span-2 sm:basis-auto ${
+                                portal.quick_action.can_start_break
+                                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                    : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                            }`}
+                        >
+                            <Coffee className="size-4 shrink-0" />
+                            <span>
+                                {isBreakSubmitting
+                                    ? 'Menyimpan...'
+                                    : portal.quick_action.can_start_break
+                                      ? 'Mulai Istirahat'
+                                      : 'Selesai Istirahat'}
+                            </span>
+                        </button>
+                    )}
+                    <div className="col-span-full grid grid-cols-2 gap-2.5">
+                        <a
+                            href="/portal/shift-change"
+                            className="portal-pressable portal-focus-ring inline-flex h-12 items-center justify-center gap-1.5 rounded-[var(--portal-radius-control)] border border-orange-200 bg-orange-50 px-2 text-center text-sm font-bold text-orange-800"
+                        >
+                            <CalendarClock className="size-4 shrink-0" />
+                            <span>Ubah Jadwal</span>
+                        </a>
+                        <a
+                            href="/portal/attendance-request"
+                            className="portal-pressable portal-focus-ring inline-flex h-12 items-center justify-center gap-1.5 rounded-[var(--portal-radius-control)] border border-emerald-200 bg-emerald-50 px-2 text-center text-sm font-bold text-emerald-800"
+                        >
+                            <Clock3 className="size-4 shrink-0" />
+                            <span>Request Absensi</span>
+                        </a>
+                    </div>
                 </div>
             </section>
 
             {/* Monthly Attendance Summary */}
-            <section className="portal-material mt-4 rounded-[var(--portal-radius-surface)] border p-4.5">
-                <div className="flex items-center justify-between gap-3">
+            <section className="portal-workflow-surface mt-5 rounded-[var(--portal-radius-surface)] border p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                         <span className="portal-primary-soft inline-flex size-10 shrink-0 items-center justify-center rounded-[var(--portal-radius-control)]">
                             <CalendarDays className="portal-primary-text size-5" />
@@ -277,7 +386,7 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                             </p>
                         </div>
                     </div>
-                    <div>
+                    <div className="w-full min-w-0 sm:w-auto">
                         <label className="sr-only" htmlFor="attendance-period">
                             Pilih periode bulan
                         </label>
@@ -286,7 +395,7 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                             id="attendance-period"
                             value={period}
                             onChange={(event) => setPeriod(event.target.value)}
-                            className="portal-focus-ring min-h-10 max-w-[8.5rem] rounded-[var(--portal-radius-control)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] px-2.5 text-xs font-semibold text-[var(--portal-color-ink)]"
+                            className="portal-attendance-input portal-focus-ring h-12 w-full min-w-0 rounded-[var(--portal-radius-control)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] px-3 text-base text-[var(--portal-color-ink)] sm:max-w-48"
                             aria-label="Pilih periode bulan"
                         />
                     </div>
@@ -298,10 +407,9 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                             Hadir
                         </p>
                         <p className="portal-tabular portal-display mt-1 text-2xl font-extrabold text-emerald-950">
-                            {attendance?.summary.present ?? 0}
-                        </p>
-                        <p className="mt-0.5 text-[10px] text-emerald-700/80">
-                            Hari kerja
+                            {isLoading || !attendance
+                                ? '—'
+                                : attendance.summary.present}
                         </p>
                     </div>
 
@@ -310,10 +418,9 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                             Terlambat
                         </p>
                         <p className="portal-tabular portal-display mt-1 text-2xl font-extrabold text-amber-950">
-                            {attendance?.summary.late ?? 0}
-                        </p>
-                        <p className="mt-0.5 text-[10px] text-amber-700/80">
-                            Kali telat
+                            {isLoading || !attendance
+                                ? '—'
+                                : attendance.summary.late}
                         </p>
                     </div>
 
@@ -322,18 +429,15 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                             Cuti/Izin
                         </p>
                         <p className="portal-tabular portal-display mt-1 text-2xl font-extrabold text-sky-950">
-                            {leaveOrPermit}
-                        </p>
-                        <p className="mt-0.5 text-[10px] text-sky-700/80">
-                            Hari libur
+                            {isLoading || !attendance ? '—' : leaveOrPermit}
                         </p>
                     </div>
                 </div>
             </section>
 
             {/* Attendance History */}
-            <section className="portal-material mt-4 rounded-[var(--portal-radius-surface)] border p-4.5">
-                <div className="flex items-center justify-between gap-3">
+            <section className="portal-workflow-surface mt-5 rounded-[var(--portal-radius-surface)] border p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                         <span className="portal-primary-soft inline-flex size-10 items-center justify-center rounded-xl">
                             <History className="portal-primary-text size-5" />
@@ -350,10 +454,13 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                     <button
                         type="button"
                         onClick={retry}
-                        className="portal-pressable portal-focus-ring inline-flex size-10 items-center justify-center rounded-full border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] text-[var(--portal-color-ink-soft)]"
+                        className="portal-pressable portal-focus-ring inline-flex size-11 items-center justify-center rounded-full border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] text-[var(--portal-color-ink-soft)]"
+                        disabled={isLoading}
                         aria-label="Muat ulang jadwal"
                     >
-                        <RefreshCw className={`size-4 ${isLoading ? 'animate-spin' : ''}`} />
+                        <RefreshCw
+                            className={`size-4 ${isLoading ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                        />
                     </button>
                 </div>
 
@@ -362,7 +469,7 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                         {[1, 2, 3].map((item) => (
                             <div
                                 key={item}
-                                className="h-18 animate-pulse rounded-[var(--portal-radius-control)] bg-[var(--portal-color-surface-raised)]"
+                                className="h-18 animate-pulse rounded-[var(--portal-radius-control)] bg-[var(--portal-color-surface-raised)] motion-reduce:animate-none"
                             />
                         ))}
                     </div>
@@ -385,7 +492,9 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                 ) : attendance?.items.length ? (
                     <div className="mt-4 divide-y divide-[var(--portal-color-rule)]">
                         {attendance.items.map((item) => {
-                            const lateText = formatLateMinutes(item.late_minutes);
+                            const lateText = formatLateMinutes(
+                                item.late_minutes,
+                            );
 
                             return (
                                 <article
@@ -395,7 +504,9 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                                     <div className="flex items-start justify-between gap-3">
                                         <div className="min-w-0 flex-1">
                                             <p className="text-sm font-semibold">
-                                                {formatDate(item.attendance_date)}
+                                                {formatDate(
+                                                    item.attendance_date,
+                                                )}
                                             </p>
                                             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--portal-color-muted)]">
                                                 {item.shift ? (
@@ -404,24 +515,52 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                                                     </span>
                                                 ) : null}
                                                 <span>
-                                                    Masuk {formatTime(item.check_in_at)} · Keluar {formatTime(item.check_out_at)}
+                                                    Masuk{' '}
+                                                    {formatTime(
+                                                        item.check_in_at,
+                                                    )}{' '}
+                                                    · Keluar{' '}
+                                                    {formatTime(
+                                                        item.check_out_at,
+                                                    )}
                                                 </span>
+                                                {item.break_start_at && (
+                                                    <span>
+                                                        · Istirahat{' '}
+                                                        {formatTime(
+                                                            item.break_start_at,
+                                                        )}{' '}
+                                                        –{' '}
+                                                        {formatTime(
+                                                            item.break_end_at ??
+                                                                null,
+                                                        )}
+                                                        {item.break_duration_minutes !==
+                                                            null &&
+                                                        item.break_duration_minutes !==
+                                                            undefined
+                                                            ? ` (${item.break_duration_minutes} mnt)`
+                                                            : ''}
+                                                    </span>
+                                                )}
                                             </div>
 
-                                            {(lateText || item.is_half_day || item.notes) ? (
+                                            {lateText ||
+                                            item.is_half_day ||
+                                            item.notes ? (
                                                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                                     {lateText ? (
-                                                        <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 border border-amber-200/60">
+                                                        <span className="inline-flex items-center rounded-md border border-amber-200/60 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
                                                             Terlambat {lateText}
                                                         </span>
                                                     ) : null}
                                                     {item.is_half_day ? (
-                                                        <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800 border border-blue-200/60">
+                                                        <span className="inline-flex items-center rounded-md border border-blue-200/60 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800">
                                                             Setengah Hari
                                                         </span>
                                                     ) : null}
                                                     {item.notes ? (
-                                                        <span className="line-clamp-1 text-[11px] text-[var(--portal-color-muted)] italic">
+                                                        <span className="line-clamp-1 text-xs text-[var(--portal-color-muted)] italic">
                                                             "{item.notes}"
                                                         </span>
                                                     ) : null}
@@ -432,7 +571,8 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                                         <span
                                             className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${chips[item.status] ?? 'bg-stone-200 text-stone-800'}`}
                                         >
-                                            {statusLabels[item.status] ?? item.status}
+                                            {statusLabels[item.status] ??
+                                                item.status}
                                         </span>
                                     </div>
                                 </article>
@@ -446,7 +586,8 @@ export default function PortalAttendancePage({ pageTitle }: Props) {
                             Belum Ada Riwayat Absensi
                         </p>
                         <p className="mt-1 text-xs text-[var(--portal-color-muted)]">
-                            Belum ada catatan kehadiran untuk bulan {periodLabel}.
+                            Belum ada catatan kehadiran untuk bulan{' '}
+                            {periodLabel}.
                         </p>
                     </div>
                 )}

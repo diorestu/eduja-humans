@@ -3,7 +3,11 @@
 namespace App\Services;
 
 use App\Models\Employee;
+use App\Models\EmployeeAttendance;
 use App\Models\EmployeeEmploymentHistory;
+use App\Models\EmployeeSchedule;
+use App\Models\LeaveRequest;
+use App\Models\OvertimeRequest;
 use App\Models\User;
 use App\Support\WhatsAppPhone;
 use Carbon\Carbon;
@@ -23,6 +27,8 @@ class EmployeeOffboardingService
         $isFuture = $offboardDate->isFuture();
 
         DB::transaction(function () use ($employee, $data, $actor, $isFuture): void {
+            $employee = Employee::forAccount((int) $employee->user_id)->lockForUpdate()->findOrFail($employee->id);
+            app(ExitChecklistWorkflowService::class)->assertReady($employee);
             $before = $employee->only(['employment_status', 'division_id', 'position_id']);
 
             if ($isFuture) {
@@ -127,27 +133,35 @@ class EmployeeOffboardingService
         $processedCount = 0;
 
         foreach ($maturedEmployees as $employee) {
-            DB::transaction(function () use ($employee): void {
-                $oldStatus = $employee->employment_status;
+            try {
+                DB::transaction(function () use ($employee): void {
+                    $employee = Employee::forAccount((int) $employee->user_id)->lockForUpdate()->findOrFail($employee->id);
+                    app(ExitChecklistWorkflowService::class)->assertReady($employee);
+                    $oldStatus = $employee->employment_status;
 
-                $employee->forceFill([
-                    'employment_status' => 'resigned',
-                    'is_active' => false,
-                ])->save();
+                    $employee->forceFill([
+                        'employment_status' => 'resigned',
+                        'is_active' => false,
+                    ])->save();
 
-                EmployeeEmploymentHistory::create([
-                    'user_id' => $employee->user_id,
-                    'employee_id' => $employee->id,
-                    'created_by_user_id' => null,
-                    'event_type' => 'status_change',
-                    'effective_date' => $employee->offboarded_at?->toDateString() ?? today()->toDateString(),
-                    'old_status' => $oldStatus,
-                    'new_status' => 'resigned',
-                    'notes' => 'Offboarding efektif sesuai jadwal: '.$this->offboardingReasonLabel($employee->offboarding_reason ?? 'other'),
-                ]);
+                    EmployeeEmploymentHistory::create([
+                        'user_id' => $employee->user_id,
+                        'employee_id' => $employee->id,
+                        'created_by_user_id' => null,
+                        'event_type' => 'status_change',
+                        'effective_date' => $employee->offboarded_at?->toDateString() ?? today()->toDateString(),
+                        'old_status' => $oldStatus,
+                        'new_status' => 'resigned',
+                        'notes' => 'Offboarding efektif sesuai jadwal: '.$this->offboardingReasonLabel($employee->offboarding_reason ?? 'other'),
+                    ]);
 
-                $this->finalizeOffboardingEffects($employee, null, $employee->offboarding_reason);
-            });
+                    $this->finalizeOffboardingEffects($employee, null, $employee->offboarding_reason);
+                });
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                \Illuminate\Support\Facades\Log::warning('Scheduled offboarding awaiting exit verification', ['employee_id' => $employee->id, 'owner_id' => $employee->user_id, 'errors' => $exception->errors()]);
+
+                continue;
+            }
 
             $processedCount++;
         }
@@ -160,9 +174,38 @@ class EmployeeOffboardingService
      */
     public function finalizeOffboardingEffects(Employee $employee, ?User $actor = null, ?string $reason = null): void
     {
+        app(ExitChecklistWorkflowService::class)->assertReady($employee);
         $employee->directReports()->update(['manager_id' => null]);
 
+        app(CompanySavingService::class)->disburseOnResign($employee, $actor);
+
+        if ($employee->offboarded_at) {
+            $offboardDateStr = Carbon::parse($employee->offboarded_at)->toDateString();
+
+            EmployeeAttendance::query()
+                ->where('employee_id', $employee->id)
+                ->whereDate('attendance_date', '>', $offboardDateStr)
+                ->delete();
+
+            EmployeeSchedule::query()
+                ->where('employee_id', $employee->id)
+                ->whereDate('work_date', '>', $offboardDateStr)
+                ->delete();
+
+            LeaveRequest::query()
+                ->where('employee_id', $employee->id)
+                ->whereDate('start_date', '>', $offboardDateStr)
+                ->delete();
+
+            OvertimeRequest::query()
+                ->where('employee_id', $employee->id)
+                ->whereDate('work_date', '>', $offboardDateStr)
+                ->delete();
+        }
+
         if (! $employee->phone && ! $employee->email) {
+            app(EmployeeChecklistService::class)->createOrSyncForEmployee($employee, 'offboarding');
+
             return;
         }
 
@@ -203,6 +246,8 @@ class EmployeeOffboardingService
                 $portalUser->tokens()->delete();
             }
         }
+
+        app(EmployeeChecklistService::class)->createOrSyncForEmployee($employee, 'offboarding');
     }
 
     /**

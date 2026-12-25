@@ -43,6 +43,10 @@ import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
 
 type Row = {
+    benefit_category?: string | null;
+    benefit_year?: number | null;
+    beneficiary_name?: string | null;
+    expense_date?: string | null;
     id: number;
     employee_label: string;
     division_name: string | null;
@@ -55,6 +59,7 @@ type Row = {
     amount: string;
     status: string;
     receipt_url: string | null;
+    attachments?: { name: string; url: string }[];
     receipt_name: string | null;
     rejection_reason: string | null;
     finance_notes: string | null;
@@ -598,6 +603,7 @@ export default function ReimbursementsPage() {
                                                     <div className="font-semibold">
                                                         {row.title}
                                                     </div>
+                                                    {row.benefit_category && <p className="mt-1 text-xs text-primary">Medical claim {row.benefit_category}, tahun {row.benefit_year}. {row.beneficiary_name} ({row.expense_date})</p>}
                                                     <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                                                         {row.description}
                                                     </div>
@@ -606,7 +612,13 @@ export default function ReimbursementsPage() {
                                                     {money(row.amount)}
                                                 </td>
                                                 <td className="px-3 py-3">
-                                                    {row.receipt_url ? (
+                                                    {(row.attachments?.length ?? 0) > 0 ? (
+                                                        <div className="flex flex-col gap-2">
+                                                            {row.attachments?.map((file, index) => (
+                                                                <a key={index} href={file.url} target="_blank" rel="noreferrer" className="break-all text-teal-700 underline">{file.name}</a>
+                                                            ))}
+                                                        </div>
+                                                    ) : row.receipt_url ? (
                                                         <a
                                                             href={
                                                                 row.receipt_url

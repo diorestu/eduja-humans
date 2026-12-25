@@ -38,6 +38,7 @@ class Employee extends Model
         'sub_company_id',
         'attendance_location_ids',
         'is_wfa',
+        'is_whitelisted',
         'timezone',
         'employee_code',
         'first_name',
@@ -74,11 +75,13 @@ class Employee extends Model
         'salary_type',
         'daily_wage',
         'service_fee_points',
+        'weekly_work_hour_quota',
         'address',
         'domicile_address',
         'family_card_number',
         'ktp_number',
         'npwp_number',
+        'company_saving_initial_balance',
         'blood_type',
         'religion',
         'bpjs_kesehatan_number',
@@ -94,6 +97,26 @@ class Employee extends Model
         'private_insurance_enabled',
         'private_insurance_name',
         'private_insurance_nominal',
+        'override_overtime',
+        'overtime_settings',
+        'override_late_penalty',
+        'late_penalty_enabled',
+        'late_tolerance_minutes',
+        'late_penalty_type',
+        'late_penalty_tiers',
+        'late_base_penalty_minutes',
+        'late_base_penalty_amount',
+        'late_incremental_penalty_amount',
+        'late_incremental_unit_minutes',
+        'override_early_leave_penalty',
+        'early_leave_penalty_enabled',
+        'early_leave_tolerance_minutes',
+        'early_leave_penalty_type',
+        'early_leave_penalty_tiers',
+        'early_leave_base_penalty_minutes',
+        'early_leave_base_penalty_amount',
+        'early_leave_incremental_penalty_amount',
+        'early_leave_incremental_unit_minutes',
         'sim_a_number',
         'sim_b_number',
         'sim_c_number',
@@ -117,6 +140,7 @@ class Employee extends Model
     {
         return [
             'birth_date' => 'date',
+            'weekly_work_hour_quota' => 'float',
             'children_count' => 'integer',
             'hire_date' => 'date',
             'contract_duration_months' => 'integer',
@@ -133,6 +157,7 @@ class Employee extends Model
             'is_active' => 'boolean',
             'attendance_location_ids' => 'array',
             'is_wfa' => 'boolean',
+            'is_whitelisted' => 'boolean',
             'face_embedding' => 'array',
             'face_enrolled_at' => 'datetime',
             'bpjs_kesehatan_enabled' => 'boolean',
@@ -144,6 +169,24 @@ class Employee extends Model
             'bpjs_kesehatan_reported_wage' => 'decimal:2',
             'private_insurance_enabled' => 'boolean',
             'private_insurance_nominal' => 'decimal:2',
+            'override_overtime' => 'boolean',
+            'overtime_settings' => 'array',
+            'override_late_penalty' => 'boolean',
+            'late_penalty_enabled' => 'boolean',
+            'late_tolerance_minutes' => 'integer',
+            'late_penalty_tiers' => 'array',
+            'late_base_penalty_minutes' => 'integer',
+            'late_base_penalty_amount' => 'decimal:2',
+            'late_incremental_penalty_amount' => 'decimal:2',
+            'late_incremental_unit_minutes' => 'integer',
+            'override_early_leave_penalty' => 'boolean',
+            'early_leave_penalty_enabled' => 'boolean',
+            'early_leave_tolerance_minutes' => 'integer',
+            'early_leave_penalty_tiers' => 'array',
+            'early_leave_base_penalty_minutes' => 'integer',
+            'early_leave_base_penalty_amount' => 'decimal:2',
+            'early_leave_incremental_penalty_amount' => 'decimal:2',
+            'early_leave_incremental_unit_minutes' => 'integer',
         ];
     }
 
@@ -425,6 +468,18 @@ class Employee extends Model
     }
 
     /**
+     * Scope query to employees who have not resigned or completed offboarding (including inactive ones).
+     */
+    public function scopeNotOffboarded(Builder $query): Builder
+    {
+        return $query->whereIn('employment_status', ['active', 'probation', 'on_leave'])
+            ->where(function ($sub): void {
+                $sub->whereNull('offboarded_at')
+                    ->orWhereDate('offboarded_at', '>', today());
+            });
+    }
+
+    /**
      * Scope query to resigned / offboarded employees whose offboard date has arrived or who are marked resigned.
      */
     public function scopeResigned(Builder $query): Builder
@@ -447,6 +502,14 @@ class Employee extends Model
     }
 
     /**
+     * Check if this employee is whitelisted (exempt from mandatory attendance, requests, and penalties).
+     */
+    public function isWhitelisted(): bool
+    {
+        return (bool) $this->is_whitelisted;
+    }
+
+    /**
      * Get the employee's age formatted as "xx tahun".
      */
     public function getAgeFormattedAttribute(): string
@@ -454,4 +517,3 @@ class Employee extends Model
         return $this->age !== null ? "{$this->age} tahun" : '-';
     }
 }
-

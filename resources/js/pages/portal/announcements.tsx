@@ -36,7 +36,7 @@ export default function PortalAnnouncementsPage({ pageTitle }: Props) {
             try {
                 const [portalResponse, announcementResponse] =
                     await Promise.all([
-                        requestApi<PortalSummary>('/portal/api/summary'),
+                        requestApi<PortalSummary>('/portal/api/summary?view=context'),
                         requestApi<AnnouncementPayload>(
                             '/portal/api/announcements',
                         ),
@@ -63,7 +63,7 @@ export default function PortalAnnouncementsPage({ pageTitle }: Props) {
     return (
         <PortalShell
             title={pageTitle}
-            eyebrow="Portal news"
+            eyebrow="Info HSS"
             description="Baca pengumuman dan informasi terbaru dari perusahaan."
             active="home"
             links={

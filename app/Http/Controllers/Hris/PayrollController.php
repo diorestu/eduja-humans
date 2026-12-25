@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Hris\GeneratePayrollRequest;
-use App\Jobs\SendPayslipToWhatsApp;
+use App\Jobs\SendPayslipToEmail;
 use App\Models\CompanySetting;
 use App\Models\Employee;
 use App\Models\PayrollItem;
@@ -13,10 +13,11 @@ use App\Models\SubCompany;
 use App\Services\PayrollAdjustmentService;
 use App\Services\PayrollGenerationService;
 use App\Services\PayrollReadinessService;
-use App\Support\WhatsAppPhone;
+use App\Services\PayslipPdfService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -30,6 +31,51 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PayrollController extends Controller
 {
+    public function bulkAssignCompensation(Request $request): RedirectResponse
+    {
+        $ownerId = $request->user()->accountOwnerId();
+
+        $validated = $request->validate([
+            'employee_ids' => ['required', 'array', 'min:1'],
+            'employee_ids.*' => ['required', 'integer', 'distinct', Rule::exists('employees', 'id')->where('user_id', $ownerId)],
+            'component_type' => ['required', 'in:allowance,deduction'],
+            'name' => ['required', 'string', 'max:255'],
+            'amount' => ['required', 'numeric', 'min:0'],
+            'calculation_type' => ['required', 'in:monthly,daily'],
+            'effective_start_date' => ['nullable', 'date'],
+            'effective_end_date' => ['nullable', 'date', 'after_or_equal:effective_start_date'],
+        ]);
+
+        $employees = Employee::query()
+            ->where('user_id', $ownerId)
+            ->whereIn('id', $validated['employee_ids'])
+            ->get(['id']);
+
+        $amount = $validated['component_type'] === 'deduction'
+            ? -abs((float) $validated['amount'])
+            : abs((float) $validated['amount']);
+
+        DB::transaction(function () use ($employees, $ownerId, $validated, $amount): void {
+            foreach ($employees as $employee) {
+                \App\Models\EmployeeAllowance::query()->create([
+                    'user_id' => $ownerId,
+                    'employee_id' => $employee->id,
+                    'name' => $validated['name'],
+                    'amount' => $amount,
+                    'calculation_type' => \App\Models\EmployeeAllowance::normalizeCalculationType($validated['calculation_type']),
+                    'is_active' => true,
+                    'effective_start_date' => $validated['effective_start_date'] ?? null,
+                    'effective_end_date' => $validated['effective_end_date'] ?? null,
+                ]);
+            }
+        });
+        $count = $employees->count();
+
+        $label = $validated['component_type'] === 'deduction' ? 'potongan' : 'tunjangan';
+
+        return back()->with('status', "Berhasil menambahkan {$label} untuk {$count} karyawan.");
+    }
+
     /**
      * Display payroll generation and preview page.
      */
@@ -52,7 +98,7 @@ class PayrollController extends Controller
             ->with([
                 'lockedBy:id,name',
                 'releasedBy:id,name',
-                'items.employee:id,employee_code,first_name,last_name,phone,sub_company_id,division_id,hire_date,offboarded_at,base_salary,is_active,employment_status,employment_type',
+                'items.employee:id,employee_code,first_name,last_name,email,phone,sub_company_id,division_id,hire_date,offboarded_at,base_salary,is_active,employment_status,employment_type,is_whitelisted,is_wfa',
                 'items.employee.subCompany:id,code,name',
                 'items.employee.division:id,name',
                 'items.employee.bankAccounts:id,employee_id,bank_name,account_number,account_holder_name,is_primary',
@@ -83,26 +129,111 @@ class PayrollController extends Controller
 
         $paidEmployeeIds = PayrollItem::query()->where('user_id', $ownerId)->whereHas('payrollRun', fn ($q) => $q->where('user_id', $ownerId)->where('period', $period)->where('type', 'regular')->where('batch_purpose', 'regular')->released())->pluck('employee_id')->all();
 
+        $payrolls = app(PayrollGenerationService::class);
+        [$periodStart, $periodEnd] = $payrolls->calculatePeriodDates($period, $companySetting);
+
+        $fallbackAttendanceSummaries = [];
+        if ($run && $type === 'regular' && $run->batch_purpose !== 'additional') {
+            $missingBasisItems = $items->filter(function ($item): bool {
+                $basis = is_array($item->calculation_basis) ? $item->calculation_basis : [];
+
+                return ! array_key_exists('valid_attendance_days', $basis) && $item->employee !== null;
+            });
+
+            if ($missingBasisItems->isNotEmpty()) {
+                $summaryStart = $run->period_start ? Carbon::parse($run->period_start)->startOfDay() : $periodStart->copy();
+                $summaryEnd = $run->period_end ? Carbon::parse($run->period_end)->endOfDay() : $periodEnd->copy();
+                $missingEmployees = new \Illuminate\Database\Eloquent\Collection(
+                    $missingBasisItems->pluck('employee')->filter()->unique('id')->values()->all()
+                );
+                $missingEmployees->load([
+                    'schedules' => fn ($q) => $q->withoutGlobalScopes()
+                        ->where('user_id', $ownerId)
+                        ->whereDate('work_date', '>=', $summaryStart->toDateString())
+                        ->whereDate('work_date', '<=', $summaryEnd->toDateString()),
+                    'attendances' => fn ($q) => $q->withoutGlobalScopes()
+                        ->where(fn ($w) => $w->where('user_id', $ownerId)->orWhereNull('user_id'))
+                        ->whereDate('attendance_date', '>=', $summaryStart->toDateString())
+                        ->whereDate('attendance_date', '<=', $summaryEnd->toDateString()),
+                    'leaveRequests' => fn ($q) => $q->withoutGlobalScopes()
+                        ->where('user_id', $ownerId)
+                        ->where('status', 'approved')
+                        ->whereDate('start_date', '<=', $summaryEnd->toDateString())
+                        ->whereDate('end_date', '>=', $summaryStart->toDateString()),
+                ]);
+
+                foreach ($missingEmployees as $emp) {
+                    $fallbackAttendanceSummaries[$emp->id] = $payrolls->summarizeAttendanceForPeriod(
+                        $emp,
+                        $summaryStart,
+                        $summaryEnd,
+                        $companySetting,
+                    );
+                }
+            }
+        }
+
+        $employeesWithAttendance = DB::table('employee_attendances')
+            ->where(function ($q) use ($ownerId) {
+                $q->where('user_id', $ownerId)->orWhereNull('user_id');
+            })
+            ->whereBetween('attendance_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
+            ->where(function ($att) {
+                $att->whereNotNull('check_in_at')
+                    ->orWhereIn('status', ['present', 'late', 'wfa', 'on_leave', 'sick']);
+            })
+            ->distinct()
+            ->pluck('employee_id')
+            ->flip()
+            ->all();
+
         $employeeOptions = Employee::query()
             ->with('subCompany:id,code,name')
             ->where('user_id', $ownerId)
             ->orderBy('first_name')
             ->orderBy('last_name')
-            ->get(['id', 'employee_code', 'first_name', 'last_name', 'sub_company_id', 'service_fee_points', 'employment_status', 'is_active', 'offboarded_at'])
-            ->map(fn (Employee $employee): array => [
-                'id' => $employee->id,
-                'label' => $employee->employee_code.' - '.$employee->full_name,
-                'sub_company_label' => $employee->subCompany
-                    ? $employee->subCompany->code.' - '.$employee->subCompany->name
-                    : 'Internal',
-                'service_fee_points' => $employee->service_fee_points,
-                'sub_company_id' => $employee->sub_company_id,
-                'employment_status' => $employee->employment_status,
-                'payroll_status' => $employee->employment_status === 'resigned' || ($employee->offboarded_at && $employee->offboarded_at->startOfDay()->lte(today()))
-                    ? 'resigned'
-                    : ($employee->is_active && in_array($employee->employment_status, ['active', 'probation', 'on_leave'], true) ? 'active' : 'inactive'),
-                'regular_paid' => in_array($employee->id, $paidEmployeeIds, true),
-            ]);
+            ->get(['id', 'employee_code', 'first_name', 'last_name', 'sub_company_id', 'service_fee_points', 'employment_status', 'is_active', 'hire_date', 'offboarded_at'])
+            ->map(function (Employee $employee) use ($paidEmployeeIds, $periodStart, $periodEnd, $employeesWithAttendance): array {
+                $isActive = $employee->is_active && in_array($employee->employment_status, ['active', 'probation', 'on_leave'], true);
+                $offboardedAtStr = $employee->offboarded_at ? Carbon::parse($employee->offboarded_at)->toDateString() : null;
+                $hasAttendance = isset($employeesWithAttendance[$employee->id]);
+
+                // Resign with prorata: has resigned/offboarded, AND was employed during this period.
+                // An employee who was offboarded before this period started has already left in a past period
+                // and cannot receive salary in this period, even if orphaned attendance records exist.
+                $resignedBeforePeriod = $offboardedAtStr && $offboardedAtStr < $periodStart->toDateString();
+                $isResignedWithSalary = ! $isActive && ! $resignedBeforePeriod && (
+                    ($offboardedAtStr && $offboardedAtStr >= $periodStart->toDateString() && (! $employee->hire_date || $employee->hire_date->toDateString() <= $periodEnd->toDateString()))
+                    || ($offboardedAtStr === null && $hasAttendance)
+                );
+
+                if ($isActive) {
+                    $payrollStatus = 'active';
+                } elseif ($isResignedWithSalary) {
+                    $payrollStatus = 'resigned';
+                } else {
+                    $payrollStatus = 'inactive';
+                }
+
+                return [
+                    'id' => $employee->id,
+                    'employee_code' => $employee->employee_code,
+                    'full_name' => $employee->full_name,
+                    'label' => $employee->employee_code.' - '.$employee->full_name,
+                    'sub_company_label' => $employee->subCompany
+                        ? $employee->subCompany->code.' - '.$employee->subCompany->name
+                        : 'Internal',
+                    'service_fee_points' => $employee->service_fee_points,
+                    'sub_company_id' => $employee->sub_company_id,
+                    'employment_status' => $employee->employment_status,
+                    'is_active' => (bool) $employee->is_active,
+                    'offboarded_at' => $offboardedAtStr,
+                    'payroll_status' => $payrollStatus,
+                    'has_prorata' => $isResignedWithSalary,
+                    'is_default' => $payrollStatus === 'active' || $payrollStatus === 'resigned',
+                    'regular_paid' => in_array($employee->id, $paidEmployeeIds, true),
+                ];
+            });
 
         $resignedEmployeeOptions = Employee::query()
             ->with(['subCompany:id,code,name', 'division:id,name'])
@@ -154,6 +285,11 @@ class PayrollController extends Controller
             'payrollSettings' => [
                 'payroll_cutoff_day' => (string) ($companySetting?->payroll_cutoff_day ?? 'end_of_month'),
                 'payroll_period_start_day' => $companySetting?->payroll_period_start_day ? (string) $companySetting->payroll_period_start_day : null,
+                'payroll_cutoff_anchor_date' => $companySetting?->payroll_cutoff_anchor_date?->toDateString(),
+                'payroll_cutoff_working_days' => (int) ($companySetting?->payroll_cutoff_working_days ?? $companySetting?->active_working_days ?? 22),
+                'payroll_cutoff_workweek' => (string) ($companySetting?->payroll_cutoff_workweek ?? ($companySetting?->working_days_type === '6_days' ? '6_days' : '5_days')),
+                'payroll_cutoff_skip_holidays' => (bool) ($companySetting?->payroll_cutoff_skip_holidays ?? true),
+                'public_holiday_dates' => \App\Support\PayrollCutoffPeriod::publicHolidayDatesForSetting($companySetting),
             ],
             'employeeOptions' => $employeeOptions,
             'resignedEmployeeOptions' => $resignedEmployeeOptions,
@@ -196,7 +332,7 @@ class PayrollController extends Controller
                 'unfiltered_total_net_salary' => $run->total_net_salary,
             ] : null,
             'items' => $items
-                ->map(function ($item) {
+                ->map(function ($item) use ($fallbackAttendanceSummaries, $run, $type, $companySetting, $periodStart, $periodEnd) {
                     $primaryBank = $item->employee?->bankAccounts?->firstWhere('is_primary', true)
                         ?? $item->employee?->bankAccounts?->first();
                     [$lateDeduction, $attendanceDeduction] = $this->splitDenda($item);
@@ -211,6 +347,35 @@ class PayrollController extends Controller
                     $overtimePay = (float) $item->overtime_pay;
                     $totalTunjangan = round($fixedAllowancesTotal + $variableAllowancesTotal + $overtimePay + $bonusTotal, 2);
 
+                    $basis = is_array($item->calculation_basis) ? $item->calculation_basis : [];
+                    $fallbackSummary = $fallbackAttendanceSummaries[$item->employee_id] ?? null;
+                    $isRegularItem = $type === 'regular' && ($run?->batch_purpose ?? 'regular') !== 'additional';
+
+                    $validAttendanceDays = $isRegularItem
+                        ? ($basis['valid_attendance_days'] ?? $fallbackSummary['valid_days'] ?? null)
+                        : null;
+                    // Display the denominator used by payroll, rather than the attendance calendar count.
+                    $payrollWorkingDays = (int) ($item->proration_working_days ?? 0);
+                    $expectedWorkingDays = $isRegularItem
+                        ? ($payrollWorkingDays > 0 ? $payrollWorkingDays : (
+                            $companySetting?->resolveActiveWorkingDays($run?->period_start ?? $periodStart, $run?->period_end ?? $periodEnd, $item->employee)
+                            ?? $basis['expected_working_days'] ?? $fallbackSummary['expected_working_days'] ?? null
+                        ))
+                        : null;
+                    $alphaDays = $isRegularItem
+                        ? ($basis['alpha_days'] ?? $fallbackSummary['alpha_days'] ?? 0)
+                        : 0;
+                    $alphaDates = $isRegularItem
+                        ? ($basis['alpha_dates'] ?? $fallbackSummary['alpha_dates'] ?? [])
+                        : [];
+                    $hasAlpha = $isRegularItem
+                        ? (bool) ($basis['has_alpha'] ?? $fallbackSummary['has_alpha'] ?? ($alphaDays > 0))
+                        : false;
+                    $leaveDays = $isRegularItem
+                        ? ($basis['leave_days'] ?? $fallbackSummary['leave_days'] ?? 0)
+                        : 0;
+                    $dailyAllowanceDetails = $basis['effective_daily_allowance_details'] ?? $basis['daily_allowance_details'] ?? [];
+
                     return [
                         'id' => $item->id,
                         'employee_id' => $item->employee_id,
@@ -224,6 +389,7 @@ class PayrollController extends Controller
                         'offboarded_at' => $item->employee?->offboarded_at?->format('d M Y'),
                         'employment_status' => $item->employee?->employment_status ?? null,
                         'employment_type' => $item->employee?->employment_type ?? null,
+                        'is_whitelisted' => (bool) ($item->employee?->is_whitelisted ?? false),
                         'bank_name' => $primaryBank?->bank_name ?? null,
                         'account_number' => $primaryBank?->account_number ?? null,
                         'account_holder_name' => $primaryBank?->account_holder_name ?? null,
@@ -231,9 +397,8 @@ class PayrollController extends Controller
                         'sub_company_label' => $item->employee?->subCompany
                             ? $item->employee->subCompany->code.' - '.$item->employee->subCompany->name
                             : 'Internal',
-                        'can_send_payslip' => $item->employee?->phone
-                            ? WhatsAppPhone::isValid($item->employee->phone)
-                            : false,
+                        'can_send_payslip' => filled($item->employee?->email)
+                            && filter_var(trim((string) $item->employee->email), FILTER_VALIDATE_EMAIL) !== false,
                         'base_salary' => $item->base_salary,
                         'allowances_total' => $item->allowances_total,
                         'fixed_allowances_total' => round($fixedAllowancesTotal, 2),
@@ -242,6 +407,13 @@ class PayrollController extends Controller
                         'total_allowances' => round($totalTunjangan, 2),
                         'is_prorated' => $item->is_prorated,
                         'calculation_basis' => $item->calculation_basis,
+                        'valid_attendance_days' => $validAttendanceDays !== null ? (int) $validAttendanceDays : null,
+                        'expected_working_days' => $expectedWorkingDays !== null ? (int) $expectedWorkingDays : null,
+                        'alpha_days' => (int) $alphaDays,
+                        'alpha_dates' => array_values($alphaDates),
+                        'has_alpha' => $hasAlpha,
+                        'leave_days' => (int) $leaveDays,
+                        'daily_allowance_details' => $dailyAllowanceDetails,
                         'tax_reviewed' => $item->tax_reviewed,
                         'proration_working_days' => $item->proration_working_days,
                         'proration_payable_days' => $item->proration_payable_days,
@@ -268,6 +440,8 @@ class PayrollController extends Controller
                         'private_insurance_nominal' => $item->private_insurance_nominal,
                         'kasbon_deduction' => $item->kasbon_deduction,
                         'denda_deduction' => $item->denda_deduction,
+                        'company_saving_deduction' => $item->company_saving_deduction,
+                        'company_saving_benefit' => $item->company_saving_benefit,
                         'denda_breakdown' => $item->denda_breakdown ?? [],
                         'late_deduction' => $lateDeduction,
                         'attendance_deduction' => $attendanceDeduction,
@@ -361,22 +535,53 @@ class PayrollController extends Controller
     /**
      * Release the locked draft payroll so employees can access their payslips.
      */
+    public function void(PayrollRun $payrollRun, Request $request): RedirectResponse
+    {
+        abort_unless((int) $payrollRun->user_id === (int) $request->user()->accountOwnerId(), 403);
+
+        $payrollRun->forceFill([
+            'status' => 'void',
+            'released_at' => null,
+            'is_saved' => false,
+            'is_locked' => true,
+        ])->save();
+
+        return back()->with('status', "Payroll {$payrollRun->code} berhasil di-set Void.");
+    }
+
     public function release(PayrollRun $payrollRun, Request $request, PayrollReadinessService $readiness): RedirectResponse
     {
         $ownerId = $request->user()->accountOwnerId();
         abort_if((int) $payrollRun->user_id !== $ownerId, 403);
+
+        if ($payrollRun->status === 'void') {
+            \Illuminate\Support\Facades\Log::warning('Payroll release rejected', ['reason' => 'payroll_void', 'payroll_run_id' => $payrollRun->id, 'batch_code' => $payrollRun->code, 'period' => $payrollRun->period, 'owner_id' => $ownerId, 'actor_id' => $request->user()->id]);
+
+            return back()->with('error', 'Payroll yang sudah di-void tidak dapat dirilis.');
+        }
 
         if ($payrollRun->isReleased()) {
             return back()->with('info', 'Payroll periode ini sudah dirilis sebelumnya.');
         }
 
         if (! $payrollRun->is_locked) {
+            \Illuminate\Support\Facades\Log::warning('Payroll release rejected', ['reason' => 'draft_not_locked', 'payroll_run_id' => $payrollRun->id, 'batch_code' => $payrollRun->code, 'period' => $payrollRun->period, 'owner_id' => $ownerId, 'actor_id' => $request->user()->id]);
+
             return back()->with('error', 'Kunci (lock) draft payroll terlebih dahulu sebelum melakukan release.');
         }
 
+        $validated = $request->validate([
+            'confirm_tax_reviewed' => ['nullable', 'boolean'],
+        ]);
+
         $summary = $readiness->summarize($ownerId, $payrollRun->period, $payrollRun);
 
-        app(PayrollAdjustmentService::class)->release($payrollRun, $request->user()?->id, true);
+        app(PayrollAdjustmentService::class)->release(
+            $payrollRun,
+            $request->user()?->id,
+            true,
+            (bool) ($validated['confirm_tax_reviewed'] ?? false),
+        );
 
         $redirect = to_route('hris.payrolls.index', ['period' => $payrollRun->period, 'type' => $payrollRun->type ?? 'regular', 'run_id' => $payrollRun->id]);
 
@@ -397,6 +602,10 @@ class PayrollController extends Controller
     {
         $ownerId = $request->user()->accountOwnerId();
         abort_if((int) $payrollRun->user_id !== $ownerId, 403);
+
+        if ($payrollRun->status === 'void') {
+            return back()->with('error', 'Payroll yang sudah di-void tidak dapat dirilis.');
+        }
 
         if ($payrollRun->isReleased()) {
             return back()->with('error', 'Batch payroll yang telah dirilis tidak dapat dihapus.');
@@ -447,6 +656,10 @@ class PayrollController extends Controller
     {
         $ownerId = $request->user()->accountOwnerId();
         abort_if((int) $payrollRun->user_id !== $ownerId, 403);
+
+        if ($payrollRun->status === 'void') {
+            return back()->with('error', 'Payroll yang sudah di-void tidak dapat dirilis.');
+        }
 
         if ($payrollRun->isReleased()) {
             return back()->with('error', 'Payroll yang sudah dirilis tidak memerlukan lock/unlock.');
@@ -604,6 +817,7 @@ class PayrollController extends Controller
             'fixed_allowances' => ['nullable', 'array', 'max:20'],
             'fixed_allowances.*.name' => ['required', 'string', 'max:100'],
             'fixed_allowances.*.amount' => ['required', 'numeric', 'min:0'],
+            'fixed_allowances.*.prorate' => ['sometimes', 'boolean'],
             'variable_allowances' => ['nullable', 'array', 'max:20'],
             'variable_allowances.*.name' => ['required', 'string', 'max:100'],
             'variable_allowances.*.amount' => ['required', 'numeric', 'min:0'],
@@ -633,7 +847,7 @@ class PayrollController extends Controller
         $netSalary = max(0, round($baseSalary + $allowancesTotal - $deductionsTotal, 2));
 
         DB::transaction(function () use ($ownerId, $payrollRun, $employee, $setting, $baseSalary, $fixedAllowances, $variableAllowances, $bonuses, $manualDeductions, $allowancesTotal, $deductionsTotal, $netSalary, $validated): void {
-            $item = new PayrollItem();
+            $item = new PayrollItem;
             $item->user_id = $ownerId;
             $item->payroll_run_id = $payrollRun->id;
             $item->employee_id = $employee->id;
@@ -741,6 +955,7 @@ class PayrollController extends Controller
             'fixed_allowances' => ['nullable', 'array', 'max:20'],
             'fixed_allowances.*.name' => ['required', 'string', 'max:100'],
             'fixed_allowances.*.amount' => ['required', 'numeric', 'min:0'],
+            'fixed_allowances.*.prorate' => ['sometimes', 'boolean'],
             'proration_payable_days' => ['nullable', 'integer', 'min:0'],
             'tax_reviewed' => ['sometimes', 'boolean'],
             'reset_overrides' => ['sometimes', 'boolean'],
@@ -750,7 +965,7 @@ class PayrollController extends Controller
             'overtime_pay' => ['nullable', 'numeric', 'min:0'],
             'pph21_rate' => ['nullable', 'numeric', 'min:0'],
             'pph21_allowance' => ['nullable', 'numeric', 'min:0'],
-            'pph21_deduction' => ['nullable', 'numeric', 'min:0'],
+            'pph21_deduction' => ['nullable', 'numeric'],
             'pph21_company_borne' => ['nullable', 'numeric', 'min:0'],
             'kasbon_deduction' => ['nullable', 'numeric', 'min:0', ...$recurringRule],
             'denda_deduction' => ['nullable', 'numeric', 'min:0', ...$recurringRule],
@@ -825,7 +1040,7 @@ class PayrollController extends Controller
                     'is_reverted' => false,
                 ],
             ];
-            if ($dendaId !== 'legacy_denda') {
+            if ($dendaId !== 'legacy_denda' && $dendaId !== 'all') {
                 $dendaId = 'legacy_denda';
             }
         }
@@ -833,28 +1048,50 @@ class PayrollController extends Controller
         $itemFound = false;
         $isNowReverted = false;
 
-        foreach ($breakdown as &$entry) {
-            if ((string) ($entry['id'] ?? '') === $dendaId) {
+        if ($dendaId === 'all') {
+            if (! empty($breakdown)) {
                 $itemFound = true;
-                if ($action === 'revert') {
-                    $entry['is_reverted'] = true;
-                } elseif ($action === 'restore') {
-                    $entry['is_reverted'] = false;
-                } else {
-                    $entry['is_reverted'] = ! ((bool) ($entry['is_reverted'] ?? false));
-                }
-                $isNowReverted = (bool) $entry['is_reverted'];
+                $isNowReverted = $action !== 'restore';
 
-                if ($isNowReverted) {
-                    $entry['reverted_at'] = now()->toIso8601String();
-                    $entry['reverted_by'] = $request->user()->name;
-                } else {
-                    unset($entry['reverted_at'], $entry['reverted_by']);
+                foreach ($breakdown as &$entry) {
+                    if ($isNowReverted) {
+                        $wasReverted = (bool) ($entry['is_reverted'] ?? false);
+                        $entry['is_reverted'] = true;
+                        if (! $wasReverted) {
+                            $entry['reverted_at'] = now()->toIso8601String();
+                            $entry['reverted_by'] = $request->user()->name;
+                        }
+                    } else {
+                        $entry['is_reverted'] = false;
+                        unset($entry['reverted_at'], $entry['reverted_by']);
+                    }
                 }
-                break;
+                unset($entry);
             }
+        } else {
+            foreach ($breakdown as &$entry) {
+                if ((string) ($entry['id'] ?? '') === $dendaId) {
+                    $itemFound = true;
+                    if ($action === 'revert') {
+                        $entry['is_reverted'] = true;
+                    } elseif ($action === 'restore') {
+                        $entry['is_reverted'] = false;
+                    } else {
+                        $entry['is_reverted'] = ! ((bool) ($entry['is_reverted'] ?? false));
+                    }
+                    $isNowReverted = (bool) $entry['is_reverted'];
+
+                    if ($isNowReverted) {
+                        $entry['reverted_at'] = now()->toIso8601String();
+                        $entry['reverted_by'] = $request->user()->name;
+                    } else {
+                        unset($entry['reverted_at'], $entry['reverted_by']);
+                    }
+                    break;
+                }
+            }
+            unset($entry);
         }
-        unset($entry);
 
         if (! $itemFound) {
             return back()->with('error', 'Item denda tidak ditemukan.');
@@ -870,9 +1107,15 @@ class PayrollController extends Controller
             'denda_deduction' => $newDendaTotal,
         ]);
 
-        $msg = $isNowReverted
-            ? 'Denda berhasil dibatalkan (tidak di-apply).'
-            : 'Denda berhasil diterapkan kembali.';
+        if ($dendaId === 'all') {
+            $msg = $isNowReverted
+                ? 'Semua denda berhasil dibatalkan (tidak di-apply).'
+                : 'Semua denda berhasil diterapkan kembali.';
+        } else {
+            $msg = $isNowReverted
+                ? 'Denda berhasil dibatalkan (tidak di-apply).'
+                : 'Denda berhasil diterapkan kembali.';
+        }
 
         return back()->with('success', $msg);
     }
@@ -1511,7 +1754,11 @@ class PayrollController extends Controller
     {
         $ownerId = $request->user()->accountOwnerId();
         abort_if((int) $payrollRun->user_id !== $ownerId, 403);
-        abort_unless($payrollRun->is_saved, 422, 'Simpan payroll terlebih dahulu.');
+        abort_unless(
+            $payrollRun->is_saved || $payrollRun->is_locked || $payrollRun->isReleased(),
+            422,
+            'Kunci atau release payroll terlebih dahulu.',
+        );
 
         $payrollRun->loadMissing([
             'items.employee:id,employee_code,first_name,last_name,sub_company_id',
@@ -1575,6 +1822,9 @@ class PayrollController extends Controller
             }
 
             $normalized[$field] = $this->normalizeAmount($request->input($field), $field === 'overtime_hours');
+            if ($field === 'pph21_deduction' && str_starts_with(trim((string) $request->input($field)), '-') && $normalized[$field] !== null) {
+                $normalized[$field] = '-'.$normalized[$field];
+            }
         }
 
         $request->merge($normalized);
@@ -1652,7 +1902,11 @@ class PayrollController extends Controller
     {
         $ownerId = $request->user()->accountOwnerId();
         abort_if((int) $payrollRun->user_id !== $ownerId, 403);
-        abort_unless($payrollRun->is_saved, 422, 'Simpan payroll terlebih dahulu.');
+        abort_unless(
+            $payrollRun->is_saved || $payrollRun->is_locked || $payrollRun->isReleased(),
+            422,
+            'Kunci atau release payroll terlebih dahulu.',
+        );
 
         $payrollRun->loadMissing([
             'items.employee:id,employee_code,first_name,last_name,sub_company_id',
@@ -1692,7 +1946,7 @@ class PayrollController extends Controller
     public function sendPayslips(PayrollRun $payrollRun, Request $request): RedirectResponse
     {
         if (! $payrollRun->is_saved && ! $payrollRun->isReleased()) {
-            return back()->with('error', 'Simpan payroll terlebih dahulu sebelum mengirim payslip ke WhatsApp.');
+            return back()->with('error', 'Simpan atau rilis payroll terlebih dahulu sebelum mengirim payslip via email.');
         }
 
         $payrollRun->loadMissing([
@@ -1710,22 +1964,22 @@ class PayrollController extends Controller
         $skipped = 0;
 
         foreach ($payrollRun->items as $item) {
-            $employee = $item->employee;
+            $email = trim((string) ($item->employee?->email ?? ''));
 
-            if (! $employee || ! $employee->phone || ! WhatsAppPhone::isValid($employee->phone)) {
+            if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
                 $skipped++;
 
                 continue;
             }
 
-            SendPayslipToWhatsApp::dispatch($item->id, $ownerId)
+            SendPayslipToEmail::dispatch($item->id, $ownerId)
                 ->delay(now()->addSeconds(intdiv($queued, 10) * 60));
 
             $queued++;
         }
 
         $message = sprintf(
-            'Payslip masuk queue untuk %d karyawan. %d dilewati karena nomor WhatsApp tidak valid.',
+            'Payslip masuk queue pengiriman email untuk %d karyawan. %d dilewati karena alamat email tidak valid.',
             $queued,
             $skipped,
         );
@@ -1733,23 +1987,34 @@ class PayrollController extends Controller
         return back()->with($queued > 0 ? 'success' : 'error', $message);
     }
 
+    public function downloadPayslip(PayrollRun $payrollRun, PayrollItem $payrollItem, Request $request, PayslipPdfService $payslipPdfService): HttpResponse
+    {
+        $ownerId = $request->user()->accountOwnerId();
+        abort_unless((int) $payrollRun->user_id === $ownerId && (int) $payrollItem->user_id === $ownerId, 403);
+        abort_unless((int) $payrollItem->payroll_run_id === (int) $payrollRun->id, 404);
+        abort_unless($payrollRun->isReleased() || $payrollRun->is_saved, 422, 'Slip gaji hanya dapat diunduh setelah payroll dirilis.');
+
+        return $payslipPdfService->download($payrollRun, $payrollItem, $ownerId);
+    }
+
     public function sendPayslip(PayrollRun $payrollRun, PayrollItem $payrollItem, Request $request): RedirectResponse
     {
         if (! $payrollRun->is_saved && ! $payrollRun->isReleased()) {
-            return back()->with('error', 'Simpan payroll terlebih dahulu sebelum mengirim payslip ke WhatsApp.');
+            return back()->with('error', 'Simpan atau rilis payroll terlebih dahulu sebelum mengirim payslip via email.');
         }
 
         abort_unless((int) $payrollItem->payroll_run_id === (int) $payrollRun->id, 404);
 
-        $payrollItem->loadMissing('employee:id,employee_code,first_name,last_name,phone');
+        $payrollItem->loadMissing('employee:id,employee_code,first_name,last_name,email');
 
-        if (! $payrollItem->employee?->phone || ! WhatsAppPhone::isValid($payrollItem->employee->phone)) {
-            return back()->with('error', 'Nomor WhatsApp karyawan tidak valid.');
+        $email = trim((string) ($payrollItem->employee?->email ?? ''));
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return back()->with('error', 'Alamat email karyawan tidak valid.');
         }
 
-        SendPayslipToWhatsApp::dispatch($payrollItem->id, $request->user()->accountOwnerId());
+        SendPayslipToEmail::dispatch($payrollItem->id, $request->user()->accountOwnerId());
 
-        return back()->with('success', 'Payslip karyawan masuk queue pengiriman WhatsApp.');
+        return back()->with('success', 'Payslip karyawan masuk queue pengiriman email.');
     }
 
     /**

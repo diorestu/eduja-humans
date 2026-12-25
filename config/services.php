@@ -18,6 +18,11 @@ return [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
+    'webpush' => [
+        'public_key' => env('VAPID_PUBLIC_KEY'),
+        'private_key' => env('VAPID_PRIVATE_KEY'),
+    ],
+
     'resend' => [
         'key' => env('RESEND_API_KEY'),
     ],
@@ -78,8 +83,8 @@ return [
 
     'web_push' => [
         'subject' => env('WEB_PUSH_VAPID_SUBJECT', env('APP_URL')),
-        'public_key' => env('WEB_PUSH_VAPID_PUBLIC_KEY'),
-        'private_key' => env('WEB_PUSH_VAPID_PRIVATE_KEY'),
+        'public_key' => env('WEB_PUSH_VAPID_PUBLIC_KEY', env('VAPID_PUBLIC_KEY')),
+        'private_key' => env('WEB_PUSH_VAPID_PRIVATE_KEY', env('VAPID_PRIVATE_KEY')),
     ],
 
     'n8n' => [
@@ -99,6 +104,7 @@ return [
     ],
 
     'holiday_api' => [
+        'calendar_fallback_url' => env('HOLIDAY_API_CALENDAR_FALLBACK_URL', 'https://raw.githubusercontent.com/guangrei/APIHariLibur_V2/main/holidays.json'),
         'base_url' => env('HOLIDAY_API_BASE_URL', 'https://api.kemendesa.link/libur-nasional/api'),
         'latest_url' => env('HOLIDAY_API_LATEST_URL', 'https://api.kemendesa.link/libur-nasional/api/holidays/latest'),
         'year_url_template' => env('HOLIDAY_API_YEAR_URL_TEMPLATE', 'https://api.kemendesa.link/libur-nasional/api/holidays/%d.json'),

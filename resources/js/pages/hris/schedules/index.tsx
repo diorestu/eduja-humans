@@ -67,6 +67,7 @@ type ScheduleDay = {
     date: string;
     label: string;
     shift_code: string;
+    shift_name?: string;
     start_time: string | null;
     end_time: string | null;
     is_day_off: boolean;
@@ -100,6 +101,7 @@ type Holiday = {
     date: string;
     name: string;
     holiday_type?: string;
+    religion?: string | null;
     is_national_holiday: boolean;
 };
 
@@ -117,6 +119,7 @@ type MonthlyMatrixDay = {
 type MonthlyMatrixSchedule = {
     id: number | null;
     shift_code: string;
+    shift_name?: string;
     start_time: string | null;
     end_time: string | null;
     is_day_off: boolean;
@@ -157,8 +160,10 @@ type RosterFormData = {
     target_employee_ids: string[];
     start_date: string;
     end_date: string;
+    pattern_mode: 'sequence' | 'weekly';
     pattern_text: string;
     pattern: string[];
+    weekly_pattern: Record<string, string>;
 };
 
 type QuickScheduleFormData = {
@@ -195,6 +200,26 @@ const breadcrumbs: BreadcrumbItem[] = [
     },
 ];
 
+const RELIGION_OPTIONS = [
+    'Islam',
+    'Kristen',
+    'Katolik',
+    'Hindu',
+    'Buddha',
+    'Konghucu',
+    'Lainnya',
+];
+
+const WEEKDAY_LABELS: Array<{ day: string; label: string }> = [
+    { day: '1', label: 'Senin' },
+    { day: '2', label: 'Selasa' },
+    { day: '3', label: 'Rabu' },
+    { day: '4', label: 'Kamis' },
+    { day: '5', label: 'Jumat' },
+    { day: '6', label: 'Sabtu' },
+    { day: '7', label: 'Minggu' },
+];
+
 const buildShiftCodeFromTimes = (
     startTime: string,
     endTime: string,
@@ -205,8 +230,51 @@ const buildShiftCodeFromTimes = (
         return 'OFF';
     }
 
-    const base = `${startTime.slice(0, 2)}${endTime.slice(0, 2)}`;
+    const [sh = '00', sm = '00'] = startTime.split(':');
+    const [eh = '00', em = '00'] = endTime.split(':');
+    const base =
+        sm === '00' && em === '00'
+            ? `${sh}${eh}`
+            : `${sh}${sm}-${eh}${em}`;
     return isWfa ? `${base}-WFA` : base;
+};
+
+const computeShiftDurationMinutes = (
+    startTime: string | null,
+    endTime: string | null,
+    isDayOff: boolean,
+): number => {
+    if (isDayOff || !startTime || !endTime) {
+        return 0;
+    }
+
+    const [sh, sm] = startTime.split(':').map(Number);
+    const [eh, em] = endTime.split(':').map(Number);
+    if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) {
+        return 0;
+    }
+
+    const startMin = sh * 60 + sm;
+    let endMin = eh * 60 + em;
+    if (endMin <= startMin) {
+        endMin += 24 * 60;
+    }
+
+    return Math.max(0, endMin - startMin);
+};
+
+const formatShiftDurationLabel = (
+    startTime: string | null,
+    endTime: string | null,
+    isDayOff: boolean,
+): string => {
+    const minutes = computeShiftDurationMinutes(startTime, endTime, isDayOff);
+    if (minutes <= 0) {
+        return '';
+    }
+    const hours = Math.floor(minutes / 60);
+    const rem = minutes % 60;
+    return rem > 0 ? `${hours}j ${rem}m` : `${hours} jam`;
 };
 
 const formatShiftTime = (shift: {
@@ -389,6 +457,7 @@ export default function SchedulePage() {
         date: filters.month ? `${filters.month}-01` : new Date().toISOString().slice(0, 10),
         name: '',
         holiday_type: 'national',
+        religion: '',
         apply_to_schedule: true,
     });
     const [isSubmittingHoliday, setIsSubmittingHoliday] = useState(false);
@@ -399,8 +468,8 @@ export default function SchedulePage() {
         () =>
             shifts.map((shift) => ({
                 value: shift.code,
-                label: `${shift.code} - ${formatShiftTime(shift)}`,
-                keywords: `${shift.name} ${shift.start_time ?? ''} ${shift.end_time ?? ''}`,
+                label: `${shift.name || shift.code} - ${formatShiftTime(shift)}`,
+                keywords: `${shift.name} ${shift.code} ${shift.start_time ?? ''} ${shift.end_time ?? ''}`,
             })),
         [shifts],
     );
@@ -433,9 +502,22 @@ export default function SchedulePage() {
         () =>
             shifts
                 .slice(0, 4)
-                .map((shift) => shift.code)
+                .map((shift) => shift.name || shift.code)
                 .join(',') || '0817,0918,1701,OFF',
         [shifts],
+    );
+
+    const defaultWeeklyPattern = useMemo<Record<string, string>>(
+        () => ({
+            '1': defaultWorkingShiftCode || 'OFF',
+            '2': defaultWorkingShiftCode || 'OFF',
+            '3': defaultWorkingShiftCode || 'OFF',
+            '4': defaultWorkingShiftCode || 'OFF',
+            '5': defaultWorkingShiftCode || 'OFF',
+            '6': 'OFF',
+            '7': 'OFF',
+        }),
+        [defaultWorkingShiftCode],
     );
 
     const rosterForm = useForm<RosterFormData>({
@@ -444,8 +526,10 @@ export default function SchedulePage() {
         target_employee_ids: [],
         start_date: `${filters.month}-01`,
         end_date: `${filters.month}-07`,
+        pattern_mode: 'weekly',
         pattern_text: rosterPatternPlaceholder,
         pattern: [],
+        weekly_pattern: defaultWeeklyPattern,
     });
 
     const importForm = useForm<{
@@ -550,8 +634,10 @@ export default function SchedulePage() {
             target_employee_ids: [],
             start_date: `${filterState.month}-01`,
             end_date: `${filterState.month}-07`,
+            pattern_mode: 'weekly',
             pattern_text: rosterPatternPlaceholder,
             pattern: [],
+            weekly_pattern: defaultWeeklyPattern,
         });
         setRosterDialogOpen(true);
     };
@@ -663,7 +749,10 @@ export default function SchedulePage() {
                     : undefined,
             start_date: data.start_date,
             end_date: data.end_date,
-            pattern,
+            pattern_mode: data.pattern_mode,
+            pattern: data.pattern_mode === 'sequence' ? pattern : [],
+            weekly_pattern:
+                data.pattern_mode === 'weekly' ? data.weekly_pattern : undefined,
         }));
 
         rosterForm.post(scheduleRoster.url(), {
@@ -804,9 +893,18 @@ export default function SchedulePage() {
             date: filterState.month ? `${filterState.month}-01` : new Date().toISOString().slice(0, 10),
             name: '',
             holiday_type: 'national',
+            religion: '',
             apply_to_schedule: true,
         }));
         setCalendarDialogOpen(true);
+    };
+
+    const handleUpdateHolidayReligion = (holiday: Holiday, religion: string) => {
+        router.patch(
+            `/hris/schedules/holidays/${holiday.id}`,
+            { religion: religion === '__all' ? null : religion },
+            { preserveScroll: true },
+        );
     };
 
     const handleSaveHoliday = (e: React.FormEvent) => {
@@ -887,73 +985,102 @@ export default function SchedulePage() {
             <Head title="Jadwal Kerja" />
 
             <div className="space-y-4 p-4">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleOpenCalendar}
+                    >
+                        <CalendarDays className="size-4" />
+                        Kalender Kerja
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setShiftListDialogOpen(true)}
+                    >
+                        <Plus className="size-4" />
+                        Kelola Shift
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:text-sky-800 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/60"
+                        onClick={() => setImportDialogOpen(true)}
+                    >
+                        <Upload className="size-4" />
+                        Import Jadwal
+                    </Button>
+                    <Button
+                        size="sm"
+                        asChild
+                        className="bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                    >
+                        <a
+                            href={`/hris/schedules/export?month=${encodeURIComponent(filterState.month || '')}`}
+                        >
+                            <Download className="size-4" />
+                            Export Jadwal
+                        </a>
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 hover:text-purple-800 dark:border-purple-900 dark:bg-purple-950/40 dark:text-purple-300 dark:hover:bg-purple-900/60"
+                        onClick={openRosterDialog}
+                    >
+                        <WandSparkles className="size-4" />
+                        Roster Otomatis
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        onClick={openQuickScheduleDialog}
+                    >
+                        <Plus className="size-4" />
+                        Tambah Jam Kerja
+                    </Button>
+                </div>
+
                 <Card>
-                    <CardHeader className="flex flex-row items-start justify-between gap-3">
-                        <div>
-                            <CardTitle>Filter Jadwal</CardTitle>
-                            <CardDescription>
-                                Pilih karyawan dan bulan untuk melihat jadwal
-                                kerja.
+                    <CardHeader className="flex flex-col gap-3 pb-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="min-w-0">
+                            <CardTitle className="text-base">Jadwal Kerja</CardTitle>
+                            <CardDescription
+                                className="truncate"
+                                title={
+                                    activeTab === 'vertical'
+                                        ? `${employeeLookup.get(filterState.employee_id) ?? '-'} | ${viewPeriod === 'week' && activeWeek ? activeWeek.label : filterState.month}`
+                                        : `${viewPeriod === 'week' && activeWeek ? activeWeek.label : filterState.month} (${monthlyMatrix?.rows?.length ?? 0} karyawan)`
+                                }
+                            >
+                                {activeTab === 'matrix'
+                                    ? `${viewPeriod === 'week' && activeWeek ? activeWeek.label : filterState.month} · ${monthlyMatrix?.rows?.length ?? 0} karyawan`
+                                    : `${filterState.month} · ${(employeeLookup.get(filterState.employee_id) ?? '-').slice(0, 28)}`}
                             </CardDescription>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setShiftListDialogOpen(true)}
-                            >
-                                <Plus className="size-4" />
-                                Kelola Shift
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setImportDialogOpen(true)}
-                            >
-                                <Upload className="size-4" />
-                                Import Jadwal
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={openRosterDialog}
-                            >
-                                <WandSparkles className="size-4" />
-                                Roster Shift Otomatis
-                            </Button>
-                            <Button
-                                type="button"
-                                onClick={openQuickScheduleDialog}
-                            >
-                                <Plus className="size-4" />
-                                Tambah Jam Kerja
-                            </Button>
-                        </div>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="grid gap-3 md:grid-cols-[220px_260px_auto]">
-                            <div className="grid gap-2">
-                                <Label htmlFor="filter_month">Bulan</Label>
-                                <div className="relative">
-                                    <CalendarDays className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                                    <Input
-                                        id="filter_month"
-                                        type="month"
-                                        value={filterState.month}
-                                        onChange={(event) =>
-                                            setFilterState((prev) => ({
-                                                ...prev,
-                                                month: event.target.value,
-                                            }))
-                                        }
-                                        className="pl-9"
-                                    />
-                                </div>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                            <div className="relative w-36 sm:w-40">
+                                <CalendarDays className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    id="filter_month"
+                                    type="month"
+                                    aria-label="Bulan"
+                                    value={filterState.month}
+                                    onChange={(event) =>
+                                        setFilterState((prev) => ({
+                                            ...prev,
+                                            month: event.target.value,
+                                        }))
+                                    }
+                                    className="h-9 pl-8 text-xs sm:text-sm"
+                                />
                             </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="filter_employee">
-                                    Karyawan
-                                </Label>
+                            <div className="w-48 sm:w-56">
                                 <SearchableSelect
                                     id="filter_employee"
                                     value={
@@ -980,107 +1107,52 @@ export default function SchedulePage() {
                                     className="w-full"
                                 />
                             </div>
-                            <div className="flex items-end gap-2">
-                                <Button type="button" onClick={applyFilter}>
-                                    <Filter className="size-4" />
-                                    Tampilkan
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => {
-                                        const reset = {
-                                            month: new Date()
-                                                .toISOString()
-                                                .slice(0, 7),
-                                            employee_id: employees[0]
-                                                ? String(employees[0].id)
-                                                : '',
-                                        };
-
-                                        setFilterState(reset);
-                                        router.get(
-                                            schedulesIndex.url(),
-                                            reset,
-                                            {
-                                                preserveState: true,
-                                                preserveScroll: true,
-                                                replace: true,
-                                            },
-                                        );
-                                    }}
-                                >
-                                    <RefreshCcw className="size-4" />
-                                    Reset
-                                </Button>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <CardTitle>Schedule Kerja</CardTitle>
-                            <CardDescription>
-                                {viewPeriod === 'week' && activeWeek ? (
-                                    activeTab === 'matrix' ? (
-                                        <>
-                                            Matriks Horizontal Seluruh Karyawan |{' '}
-                                            <span className="font-semibold text-foreground">
-                                                {activeWeek.label}
-                                            </span>{' '}
-                                            ({monthlyMatrix?.rows?.length ?? 0} Karyawan)
-                                        </>
-                                    ) : (
-                                        <>
-                                            Karyawan:{' '}
-                                            <span className="font-semibold text-foreground">
-                                                {employeeLookup.get(filterState.employee_id) ?? '-'}
-                                            </span>{' '}
-                                            |{' '}
-                                            <span className="font-semibold text-foreground">
-                                                {activeWeek.label}
-                                            </span>
-                                        </>
-                                    )
-                                ) : (
-                                    activeTab === 'matrix' ? (
-                                        <>
-                                            Matriks Horizontal Seluruh Karyawan | Bulan:{' '}
-                                            <span className="font-semibold text-foreground">
-                                                {filterState.month}
-                                            </span>{' '}
-                                            ({monthlyMatrix?.rows?.length ?? 0} Karyawan)
-                                        </>
-                                    ) : (
-                                        <>
-                                            Karyawan:{' '}
-                                            <span className="font-semibold text-foreground">
-                                                {employeeLookup.get(filterState.employee_id) ?? '-'}
-                                            </span>{' '}
-                                            | Bulan:{' '}
-                                            <span className="font-semibold text-foreground">
-                                                {filterState.month}
-                                            </span>
-                                        </>
-                                    )
-                                )}
-                            </CardDescription>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-end gap-2">
                             <Button
                                 type="button"
-                                variant="outline"
-                                onClick={handleOpenCalendar}
+                                size="icon"
+                                className="size-9 shrink-0"
+                                onClick={applyFilter}
+                                title="Tampilkan filter"
+                                aria-label="Tampilkan filter"
                             >
-                                <CalendarDays className="size-4" />
-                                Kalender Kerja
+                                <Filter className="size-4" />
+                            </Button>
+                            <Button
+                                type="button"
+                                size="icon"
+                                variant="outline"
+                                className="size-9 shrink-0"
+                                title="Reset filter"
+                                aria-label="Reset filter"
+                                onClick={() => {
+                                    const reset = {
+                                        month: new Date()
+                                            .toISOString()
+                                            .slice(0, 7),
+                                        employee_id: employees[0]
+                                            ? String(employees[0].id)
+                                            : '',
+                                    };
+
+                                    setFilterState(reset);
+                                    router.get(
+                                        schedulesIndex.url(),
+                                        reset,
+                                        {
+                                            preserveState: true,
+                                            preserveScroll: true,
+                                            replace: true,
+                                        },
+                                    );
+                                }}
+                            >
+                                <RefreshCcw className="size-4" />
                             </Button>
                             {activeTab === 'vertical' && (
                                 <>
                                     <Button
                                         type="button"
+                                        size="sm"
                                         variant="outline"
                                         onClick={syncHolidays}
                                         disabled={
@@ -1090,10 +1162,11 @@ export default function SchedulePage() {
                                         }
                                     >
                                         <RefreshCcw className={cn("size-4", isSyncingHolidays && "animate-spin")} />
-                                        {isSyncingHolidays ? 'Menyinkronkan...' : 'Sync hari libur'}
+                                        {isSyncingHolidays ? 'Sinkronisasi...' : 'Sync Libur'}
                                     </Button>
                                     <Button
                                         type="button"
+                                        size="sm"
                                         onClick={saveSchedule}
                                         disabled={
                                             scheduleRows.length === 0 ||
@@ -1108,135 +1181,142 @@ export default function SchedulePage() {
                         </div>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        <div className="flex flex-col gap-3 border-b pb-4">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div className="inline-flex rounded-lg bg-muted p-1 text-muted-foreground">
+                        <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div
+                                    role="tablist"
+                                    aria-label="Mode tampilan jadwal"
+                                    className="inline-flex rounded-lg bg-muted p-1 text-muted-foreground"
+                                >
                                     <button
                                         type="button"
+                                        role="tab"
+                                        aria-selected={activeTab === 'matrix'}
+                                        aria-label="Tampilan matriks semua karyawan"
+                                        title="Tampilan matriks semua karyawan"
                                         onClick={() => setActiveTab('matrix')}
                                         className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium transition-all',
+                                            'inline-flex size-8 items-center justify-center rounded-md transition-all',
                                             activeTab === 'matrix'
-                                                ? 'bg-background text-foreground shadow-sm font-semibold'
+                                                ? 'bg-background text-foreground shadow-sm'
                                                 : 'hover:text-foreground',
                                         )}
                                     >
                                         <Grid3X3 className="size-4" />
-                                        Matriks Horizontal (Semua Karyawan)
                                     </button>
                                     <button
                                         type="button"
+                                        role="tab"
+                                        aria-selected={activeTab === 'vertical'}
+                                        aria-label="Input jadwal per karyawan"
+                                        title="Input jadwal per karyawan"
                                         onClick={() => setActiveTab('vertical')}
                                         className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium transition-all',
+                                            'inline-flex size-8 items-center justify-center rounded-md transition-all',
                                             activeTab === 'vertical'
-                                                ? 'bg-background text-foreground shadow-sm font-semibold'
+                                                ? 'bg-background text-foreground shadow-sm'
                                                 : 'hover:text-foreground',
                                         )}
                                     >
                                         <List className="size-4" />
-                                        Input Per Karyawan (Vertikal)
                                     </button>
                                 </div>
 
-                                {activeTab === 'matrix' && (
-                                    <div className="relative w-full sm:w-64">
-                                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                                        <Input
-                                            placeholder="Cari nama / NIK..."
-                                            value={matrixSearch}
-                                            onChange={(e) => setMatrixSearch(e.target.value)}
-                                            className="pl-9 h-9 text-xs sm:text-sm"
-                                        />
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 bg-muted/40 rounded-lg p-2 border">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-xs font-medium text-muted-foreground mr-1">
-                                        Rentang Tampilan:
-                                    </span>
-                                    <div className="inline-flex rounded-md bg-muted p-0.5 text-muted-foreground">
-                                        <button
-                                            type="button"
-                                            onClick={() => setViewPeriod('month')}
-                                            className={cn(
-                                                'inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-all',
-                                                viewPeriod === 'month'
-                                                    ? 'bg-background text-foreground shadow-xs font-semibold'
-                                                    : 'hover:text-foreground',
-                                            )}
-                                        >
-                                            <CalendarDays className="size-3.5" />
-                                            Per Bulan ({safeMatrixDays.length || 31} Hari)
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setViewPeriod('week')}
-                                            className={cn(
-                                                'inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-all',
-                                                viewPeriod === 'week'
-                                                    ? 'bg-background text-foreground shadow-xs font-semibold'
-                                                    : 'hover:text-foreground',
-                                            )}
-                                        >
-                                            <CalendarRange className="size-3.5" />
-                                            Per Minggu
-                                        </button>
-                                    </div>
-
-                                    {viewPeriod === 'week' && weeks.length > 0 && (
-                                        <div className="flex items-center gap-1 ml-1 sm:ml-2">
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="icon"
-                                                className="size-7"
-                                                onClick={() => setSelectedWeekIndex((prev) => Math.max(0, prev - 1))}
-                                                disabled={selectedWeekIndex <= 0}
-                                                title="Minggu Sebelumnya"
-                                            >
-                                                <ChevronLeft className="size-3.5" />
-                                            </Button>
-
-                                            <Select
-                                                value={String(selectedWeekIndex)}
-                                                onValueChange={(val) => setSelectedWeekIndex(Number(val))}
-                                            >
-                                                <SelectTrigger className="h-7 text-xs min-w-[170px] bg-background">
-                                                    <SelectValue placeholder="Pilih minggu" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {weeks.map((w) => (
-                                                        <SelectItem key={w.index} value={String(w.index)} className="text-xs">
-                                                            {w.label}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="icon"
-                                                className="size-7"
-                                                onClick={() => setSelectedWeekIndex((prev) => Math.min(weeks.length - 1, prev + 1))}
-                                                disabled={selectedWeekIndex >= weeks.length - 1}
-                                                title="Minggu Berikutnya"
-                                            >
-                                                <ChevronRight className="size-3.5" />
-                                            </Button>
-                                        </div>
-                                    )}
+                                <div
+                                    role="tablist"
+                                    aria-label="Rentang tampilan jadwal"
+                                    className="inline-flex rounded-lg bg-muted p-1 text-muted-foreground"
+                                >
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={viewPeriod === 'month'}
+                                        aria-label="Tampilan per bulan"
+                                        title="Tampilan per bulan"
+                                        onClick={() => setViewPeriod('month')}
+                                        className={cn(
+                                            'inline-flex size-8 items-center justify-center rounded-md transition-all',
+                                            viewPeriod === 'month'
+                                                ? 'bg-background text-foreground shadow-sm'
+                                                : 'hover:text-foreground',
+                                        )}
+                                    >
+                                        <CalendarDays className="size-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={viewPeriod === 'week'}
+                                        aria-label="Tampilan per minggu"
+                                        title="Tampilan per minggu"
+                                        onClick={() => setViewPeriod('week')}
+                                        className={cn(
+                                            'inline-flex size-8 items-center justify-center rounded-md transition-all',
+                                            viewPeriod === 'week'
+                                                ? 'bg-background text-foreground shadow-sm'
+                                                : 'hover:text-foreground',
+                                        )}
+                                    >
+                                        <CalendarRange className="size-4" />
+                                    </button>
                                 </div>
 
-                                {viewPeriod === 'week' && activeWeek && (
-                                    <div className="text-xs text-muted-foreground font-medium">
-                                        Menampilkan: <span className="text-foreground font-semibold">{activeWeek.label}</span> ({activeWeek.days.length} hari)
+                                {viewPeriod === 'week' && weeks.length > 0 && (
+                                    <div className="flex items-center gap-1">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="icon"
+                                            className="size-8"
+                                            onClick={() => setSelectedWeekIndex((prev) => Math.max(0, prev - 1))}
+                                            disabled={selectedWeekIndex <= 0}
+                                            title="Minggu sebelumnya"
+                                        >
+                                            <ChevronLeft className="size-3.5" />
+                                        </Button>
+
+                                        <Select
+                                            value={String(selectedWeekIndex)}
+                                            onValueChange={(val) => setSelectedWeekIndex(Number(val))}
+                                        >
+                                            <SelectTrigger className="h-8 min-w-[165px] bg-background text-xs">
+                                                <SelectValue placeholder="Pilih minggu" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {weeks.map((w) => (
+                                                    <SelectItem key={w.index} value={String(w.index)} className="text-xs">
+                                                        {w.label}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="icon"
+                                            className="size-8"
+                                            onClick={() => setSelectedWeekIndex((prev) => Math.min(weeks.length - 1, prev + 1))}
+                                            disabled={selectedWeekIndex >= weeks.length - 1}
+                                            title="Minggu berikutnya"
+                                        >
+                                            <ChevronRight className="size-3.5" />
+                                        </Button>
                                     </div>
                                 )}
                             </div>
+
+                            {activeTab === 'matrix' && (
+                                <div className="relative w-full sm:w-64">
+                                    <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                                    <Input
+                                        placeholder="Cari nama / NIK..."
+                                        value={matrixSearch}
+                                        onChange={(e) => setMatrixSearch(e.target.value)}
+                                        className="h-9 pl-9 text-xs sm:text-sm"
+                                    />
+                                </div>
+                            )}
                         </div>
 
                         {holidays.length > 0 ? (
@@ -1244,7 +1324,7 @@ export default function SchedulePage() {
                                 <div className="mb-2 flex items-center justify-between">
                                     <div className="flex items-center gap-2 text-sm font-semibold">
                                         <CalendarDays className="size-4 text-primary" />
-                                        Hari libur tersimpan bulan ini ({holidays.length})
+                                        Hari libur bulan ini ({holidays.length})
                                     </div>
                                     <Button
                                         type="button"
@@ -1403,6 +1483,10 @@ export default function SchedulePage() {
                                                             {displayedMatrixDays.map((day) => {
                                                                 const sched = row.schedules?.[day.date];
                                                                 const shiftCode = sched?.shift_code || 'OFF';
+                                                                const shiftName =
+                                                                    sched?.shift_name ||
+                                                                    shiftLookup.get(shiftCode)?.name ||
+                                                                    shiftCode;
                                                                 const isOff = sched?.is_day_off || shiftCode === 'OFF';
                                                                 const isWfa = Boolean(sched?.is_wfa) || shiftCode.includes('WFA');
                                                                 const isDayOffCol = day.is_sunday || day.is_holiday;
@@ -1416,19 +1500,19 @@ export default function SchedulePage() {
                                                                                 ? 'bg-rose-500/5 dark:bg-rose-950/20'
                                                                                 : '',
                                                                         )}
-                                                                        title={`${row.employee_name} (${day.date})\nShift: ${shiftCode}${sched?.start_time ? ` (${sched.start_time} - ${sched.end_time})` : ''}${isWfa ? '\nStatus: WFA (Bebas Absensi)' : ''}${sched?.notes ? `\nCatatan: ${sched.notes}` : ''}`}
+                                                                        title={`${row.employee_name} (${day.date})\nShift: ${shiftName}${sched?.start_time ? ` (${sched.start_time} - ${sched.end_time})` : ''}${isWfa ? '\nStatus: WFA (Bebas Absensi)' : ''}${sched?.notes ? `\nCatatan: ${sched.notes}` : ''}`}
                                                                     >
                                                                         {isOff ? (
                                                                             <span className="inline-block rounded px-1 py-0.5 text-[9px] font-medium text-muted-foreground/60 bg-muted/40">
-                                                                                OFF
+                                                                                {shiftName}
                                                                             </span>
                                                                         ) : isWfa ? (
                                                                             <span className="inline-block rounded px-1 py-0.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800 hover:bg-indigo-100 cursor-default">
-                                                                                {shiftCode}
+                                                                                {shiftName}
                                                                             </span>
                                                                         ) : (
                                                                             <span className="inline-block rounded px-1 py-0.5 text-[10px] font-bold text-primary bg-primary/10 border border-primary/20 hover:bg-primary/20 cursor-default">
-                                                                                {shiftCode}
+                                                                                {shiftName}
                                                                             </span>
                                                                         )}
                                                                     </td>
@@ -1452,7 +1536,7 @@ export default function SchedulePage() {
                                             className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-[11px]"
                                         >
                                             <span className="font-bold text-foreground">
-                                                {shift.code}
+                                                {shift.name || shift.code}
                                             </span>
                                             :{' '}
                                             {shift.is_day_off
@@ -1470,7 +1554,7 @@ export default function SchedulePage() {
                                     <thead>
                                         <tr className="border-b text-left">
                                             <th className="px-2 py-2">Tanggal</th>
-                                            <th className="px-2 py-2">Kode Shift</th>
+                                            <th className="px-2 py-2">Nama Shift</th>
                                             <th className="px-2 py-2">Jam Masuk</th>
                                             <th className="px-2 py-2">Jam Pulang</th>
                                             <th className="px-2 py-2">Status</th>
@@ -1501,7 +1585,7 @@ export default function SchedulePage() {
                                                             updateRowShift(row.date, value)
                                                         }
                                                         placeholder="Pilih shift"
-                                                        searchPlaceholder="Cari kode shift..."
+                                                        searchPlaceholder="Cari nama shift..."
                                                         options={shiftOptions}
                                                         className="min-w-[220px]"
                                                     />
@@ -1590,8 +1674,7 @@ export default function SchedulePage() {
                         <table className="w-full min-w-[760px] text-sm">
                             <thead>
                                 <tr className="border-b text-left">
-                                    <th className="px-2 py-2">Kode</th>
-                                    <th className="px-2 py-2">Nama</th>
+                                    <th className="px-2 py-2">Nama Shift</th>
                                     <th className="px-2 py-2">Jam Kerja</th>
                                     <th className="px-2 py-2">Status</th>
                                     <th className="px-2 py-2">Aksi</th>
@@ -1601,10 +1684,7 @@ export default function SchedulePage() {
                                 {shifts.map((shift) => (
                                     <tr key={shift.id} className="border-b">
                                         <td className="px-2 py-2 font-medium">
-                                            {shift.code}
-                                        </td>
-                                        <td className="px-2 py-2">
-                                            {shift.name}
+                                            {shift.name || shift.code}
                                         </td>
                                         <td className="px-2 py-2">
                                             <div>
@@ -1788,17 +1868,22 @@ export default function SchedulePage() {
                         </div>
 
                         <div className="grid gap-2 md:col-span-2">
-                            <Label htmlFor="shift_preview_code">
-                                {editingShift
-                                    ? 'Kode Shift'
-                                    : 'Preview Kode Shift'}
-                            </Label>
-                            <Input
-                                id="shift_preview_code"
-                                value={editingShift?.code ?? shiftPreviewCode}
-                                readOnly
-                                className="font-medium"
-                            />
+                            {formatShiftDurationLabel(
+                                shiftForm.data.start_time,
+                                shiftForm.data.end_time,
+                                false,
+                            ) ? (
+                                <p className="text-xs text-muted-foreground">
+                                    Durasi shift:{' '}
+                                    <span className="font-medium text-foreground">
+                                        {formatShiftDurationLabel(
+                                            shiftForm.data.start_time,
+                                            shiftForm.data.end_time,
+                                            false,
+                                        )}
+                                    </span>
+                                </p>
+                            ) : null}
                         </div>
                     </div>
 
@@ -1844,7 +1929,7 @@ export default function SchedulePage() {
                         </p>
                         <p className="mt-1 text-muted-foreground">
                             {deletingSchedule
-                                ? `${deletingSchedule.shift_code} - ${
+                                ? `${shiftLookup.get(deletingSchedule.shift_code)?.name || deletingSchedule.shift_code} - ${
                                       deletingSchedule.is_day_off
                                           ? 'Day Off'
                                           : `${deletingSchedule.start_time} - ${deletingSchedule.end_time}`
@@ -1928,11 +2013,11 @@ export default function SchedulePage() {
                     }
                 }}
             >
-                <DialogContent className="sm:max-w-2xl">
+                <DialogContent className="sm:max-w-3xl">
                     <DialogHeader>
                         <DialogTitle>Roster Shift Otomatis</DialogTitle>
                         <DialogDescription>
-                            Generate jadwal berdasarkan pola kode shift. Contoh:{' '}
+                            Generate jadwal berdasarkan pola nama shift. Contoh:{' '}
                             `{rosterPatternPlaceholder}`.
                         </DialogDescription>
                     </DialogHeader>
@@ -2069,30 +2154,243 @@ export default function SchedulePage() {
                         ) : null}
 
                         <div className="grid gap-2 md:col-span-2">
-                            <Label htmlFor="pattern_text">Pola Shift</Label>
-                            <Input
-                                id="pattern_text"
-                                value={rosterForm.data.pattern_text}
-                                onChange={(event) =>
-                                    rosterForm.setData(
-                                        'pattern_text',
-                                        event.target.value,
-                                    )
-                                }
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Shift tersedia:{' '}
-                                {shifts.map((shift) => shift.code).join(', ')}
-                            </p>
-                            <InputError
-                                message={
-                                    rosterForm.errors.pattern ||
-                                    Object.entries(rosterForm.errors).find(
-                                        ([key]) => key.startsWith('pattern.'),
-                                    )?.[1]
-                                }
-                            />
+                            <Label>Mode Pola Jadwal</Label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        rosterForm.setData({
+                                            ...rosterForm.data,
+                                            pattern_mode: 'weekly',
+                                            weekly_pattern:
+                                                rosterForm.data.weekly_pattern ??
+                                                defaultWeeklyPattern,
+                                        })
+                                    }
+                                    className={cn(
+                                        'rounded-md border px-3 py-2 text-left text-xs transition-colors',
+                                        rosterForm.data.pattern_mode === 'weekly'
+                                            ? 'border-primary bg-primary/10 font-semibold text-primary'
+                                            : 'border-input hover:bg-muted/50',
+                                    )}
+                                >
+                                    Pola Mingguan Dinamis (Sen–Min)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        rosterForm.setData(
+                                            'pattern_mode',
+                                            'sequence',
+                                        )
+                                    }
+                                    className={cn(
+                                        'rounded-md border px-3 py-2 text-left text-xs transition-colors',
+                                        rosterForm.data.pattern_mode ===
+                                            'sequence'
+                                            ? 'border-primary bg-primary/10 font-semibold text-primary'
+                                            : 'border-input hover:bg-muted/50',
+                                    )}
+                                >
+                                    Pola Urutan Kode Berulang
+                                </button>
+                            </div>
                         </div>
+
+                        {rosterForm.data.pattern_mode === 'weekly' ? (
+                            <div className="grid gap-2.5 rounded-lg border bg-muted/20 p-3 md:col-span-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-xs font-semibold">
+                                        Jadwal Mingguan (Senin – Minggu)
+                                    </p>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 px-2.5 text-[11px]"
+                                        onClick={() => {
+                                            const working = shifts.filter(
+                                                (s) => !s.is_day_off,
+                                            );
+                                            const fiveHour =
+                                                working.find(
+                                                    (s) =>
+                                                        computeShiftDurationMinutes(
+                                                            s.start_time,
+                                                            s.end_time,
+                                                            s.is_day_off,
+                                                        ) === 300,
+                                                )?.code ??
+                                                working[0]?.code ??
+                                                'OFF';
+                                            const sixHour =
+                                                working.find(
+                                                    (s) =>
+                                                        computeShiftDurationMinutes(
+                                                            s.start_time,
+                                                            s.end_time,
+                                                            s.is_day_off,
+                                                        ) === 360,
+                                                )?.code ??
+                                                working[1]?.code ??
+                                                fiveHour;
+                                            rosterForm.setData(
+                                                'weekly_pattern',
+                                                {
+                                                    '1': fiveHour,
+                                                    '2': fiveHour,
+                                                    '3': fiveHour,
+                                                    '4': fiveHour,
+                                                    '5': fiveHour,
+                                                    '6': sixHour,
+                                                    '7': 'OFF',
+                                                },
+                                            );
+                                        }}
+                                    >
+                                        Preset 5+1 Hari
+                                    </Button>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-7">
+                                    {WEEKDAY_LABELS.map(({ day, label }) => {
+                                        const selectedCode =
+                                            rosterForm.data.weekly_pattern?.[
+                                                day
+                                            ] ?? 'OFF';
+                                        const matchedShift =
+                                            shiftLookup.get(selectedCode);
+                                        const dur = matchedShift
+                                            ? formatShiftDurationLabel(
+                                                  matchedShift.start_time,
+                                                  matchedShift.end_time,
+                                                  matchedShift.is_day_off,
+                                              )
+                                            : '';
+
+                                        return (
+                                            <div
+                                                key={day}
+                                                className="flex flex-col gap-1 rounded-md border bg-background p-1.5"
+                                            >
+                                                <span className="text-center text-[11px] font-medium">
+                                                    {label}
+                                                </span>
+                                                <select
+                                                    aria-label={`Shift hari ${label}`}
+                                                    title={
+                                                        matchedShift
+                                                            ? `${matchedShift.code} (${formatShiftTime(matchedShift)}${dur ? ` · ${dur}` : ''})`
+                                                            : selectedCode
+                                                    }
+                                                    className="h-8 w-full rounded border border-input bg-background px-1.5 text-xs font-medium"
+                                                    value={selectedCode}
+                                                    onChange={(e) =>
+                                                        rosterForm.setData(
+                                                            'weekly_pattern',
+                                                            {
+                                                                ...(rosterForm
+                                                                    .data
+                                                                    .weekly_pattern ??
+                                                                    defaultWeeklyPattern),
+                                                                [day]: e.target
+                                                                    .value,
+                                                            },
+                                                        )
+                                                    }
+                                                >
+                                                    {shifts.map((shift) => {
+                                                        const dLabel =
+                                                            formatShiftDurationLabel(
+                                                                shift.start_time,
+                                                                shift.end_time,
+                                                                shift.is_day_off,
+                                                            );
+                                                        return (
+                                                            <option
+                                                                key={shift.code}
+                                                                value={shift.code}
+                                                            >
+                                                                {shift.name || shift.code}
+                                                                {dLabel
+                                                                    ? ` · ${dLabel}`
+                                                                    : ' · Libur'}
+                                                            </option>
+                                                        );
+                                                    })}
+                                                </select>
+                                                <span className="truncate text-center text-[10px] text-muted-foreground">
+                                                    {dur || 'Libur'}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {(() => {
+                                    let workDays = 0;
+                                    let totalMinutes = 0;
+                                    WEEKDAY_LABELS.forEach(({ day }) => {
+                                        const shift = shiftLookup.get(
+                                            rosterForm.data.weekly_pattern?.[
+                                                day
+                                            ] ?? 'OFF',
+                                        );
+                                        if (shift && !shift.is_day_off) {
+                                            workDays++;
+                                            totalMinutes +=
+                                                computeShiftDurationMinutes(
+                                                    shift.start_time,
+                                                    shift.end_time,
+                                                    shift.is_day_off,
+                                                );
+                                        }
+                                    });
+                                    const totalHours = Math.floor(
+                                        totalMinutes / 60,
+                                    );
+                                    const remMinutes = totalMinutes % 60;
+                                    return (
+                                        <p className="text-xs text-muted-foreground">
+                                            Ringkasan mingguan:{' '}
+                                            <span className="font-semibold text-foreground">
+                                                {workDays} hari kerja ·{' '}
+                                                {remMinutes > 0
+                                                    ? `${totalHours} jam ${remMinutes} menit`
+                                                    : `${totalHours} jam`}{' '}
+                                                / minggu
+                                            </span>
+                                        </p>
+                                    );
+                                })()}
+                            </div>
+                        ) : (
+                            <div className="grid gap-2 md:col-span-2">
+                                <Label htmlFor="pattern_text">Pola Shift</Label>
+                                <Input
+                                    id="pattern_text"
+                                    value={rosterForm.data.pattern_text}
+                                    onChange={(event) =>
+                                        rosterForm.setData(
+                                            'pattern_text',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    Shift tersedia:{' '}
+                                    {shifts.map((shift) => shift.name || shift.code).join(', ')}
+                                </p>
+                                <InputError
+                                    message={
+                                        rosterForm.errors.pattern ||
+                                        Object.entries(rosterForm.errors).find(
+                                            ([key]) => key.startsWith('pattern.'),
+                                        )?.[1]
+                                    }
+                                />
+                            </div>
+                        )}
 
                         <div className="grid gap-2">
                             <Label htmlFor="start_date">Tanggal Mulai</Label>
@@ -2158,7 +2456,7 @@ export default function SchedulePage() {
                     }
                 }}
             >
-                <DialogContent className="sm:max-w-2xl">
+                <DialogContent className="sm:max-w-3xl">
                     <DialogHeader>
                         <DialogTitle>Tambah Jam Kerja</DialogTitle>
                         <DialogDescription>
@@ -2215,7 +2513,7 @@ export default function SchedulePage() {
                         </div>
 
                         <div className="grid gap-2">
-                            <Label htmlFor="quick_shift_code">Kode Shift</Label>
+                            <Label htmlFor="quick_shift_code">Nama Shift</Label>
                             <SearchableSelect
                                 id="quick_shift_code"
                                 value={quickScheduleForm.data.shift_code}
@@ -2314,7 +2612,7 @@ export default function SchedulePage() {
                         <DialogTitle>Import Jadwal</DialogTitle>
                         <DialogDescription>
                             Download template dan isi jadwal karyawan untuk
-                            bulan {filterState.month}. Pastikan kode shift sesuai dengan daftar shift yang tersedia.
+                            bulan {filterState.month}. Pastikan nama shift sesuai dengan daftar shift yang tersedia.
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={submitImport} className="grid gap-4 py-4">
@@ -2401,7 +2699,7 @@ export default function SchedulePage() {
                             <div className="text-sm font-semibold text-foreground">
                                 Tambah Hari Libur
                             </div>
-                            <div className="grid gap-3 sm:grid-cols-3">
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                                 <div className="space-y-1.5">
                                     <Label htmlFor="holiday-date">Tanggal</Label>
                                     <Input
@@ -2439,11 +2737,35 @@ export default function SchedulePage() {
                                         </SelectContent>
                                     </Select>
                                 </div>
-                                <div className="space-y-1.5 sm:col-span-1">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="holiday-religion">Agama (Lembur Tanggal Merah)</Label>
+                                    <Select
+                                        value={holidayFormData.religion || '__all'}
+                                        onValueChange={(value) =>
+                                            setHolidayFormData((prev) => ({
+                                                ...prev,
+                                                religion: value === '__all' ? '' : value,
+                                            }))
+                                        }
+                                    >
+                                        <SelectTrigger id="holiday-religion">
+                                            <SelectValue placeholder="Semua / Umum" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="__all">Umum (Semua)</SelectItem>
+                                            {RELIGION_OPTIONS.map((religion) => (
+                                                <SelectItem key={religion} value={religion}>
+                                                    {religion}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="space-y-1.5">
                                     <Label htmlFor="holiday-name">Nama Hari Libur</Label>
                                     <Input
                                         id="holiday-name"
-                                        placeholder="cth: Idul Fitri, HUT Perusahaan"
+                                        placeholder="cth: Idul Fitri, Nyepi, Natal"
                                         value={holidayFormData.name}
                                         onChange={(e) =>
                                             setHolidayFormData((prev) => ({
@@ -2472,7 +2794,9 @@ export default function SchedulePage() {
                                         htmlFor="apply-to-schedule"
                                         className="cursor-pointer text-xs font-normal text-muted-foreground"
                                     >
-                                        Terapkan libur ke seluruh karyawan aktif (jadwal diset OFF)
+                                        {holidayFormData.religion
+                                            ? `Terapkan libur ke karyawan aktif beragama ${holidayFormData.religion} (jadwal diset OFF; masuk tetap dihitung lembur)`
+                                            : 'Terapkan libur ke seluruh karyawan aktif (jadwal diset OFF)'}
                                     </Label>
                                 </div>
                                 <Button
@@ -2545,6 +2869,7 @@ export default function SchedulePage() {
                                                 <th className="px-3 py-2.5 font-medium">Tanggal</th>
                                                 <th className="px-3 py-2.5 font-medium">Hari Libur</th>
                                                 <th className="px-3 py-2.5 font-medium">Jenis Libur</th>
+                                                <th className="px-3 py-2.5 font-medium">Agama (Lembur)</th>
                                                 <th className="px-3 py-2.5 text-right font-medium">Aksi</th>
                                             </tr>
                                         </thead>
@@ -2577,6 +2902,26 @@ export default function SchedulePage() {
                                                             <span className={cn('inline-flex rounded px-2 py-0.5 border text-[10px] font-medium', typeInfo.badgeClass)}>
                                                                 {typeInfo.label}
                                                             </span>
+                                                        </td>
+                                                        <td className="px-3 py-2.5 whitespace-nowrap">
+                                                            <select
+                                                                aria-label={`Agama libur ${h.name}`}
+                                                                className="h-7 rounded border border-input bg-background px-2 text-xs"
+                                                                value={h.religion ?? '__all'}
+                                                                onChange={(e) =>
+                                                                    handleUpdateHolidayReligion(
+                                                                        h,
+                                                                        e.target.value,
+                                                                    )
+                                                                }
+                                                            >
+                                                                <option value="__all">Umum (Tidak spesifik)</option>
+                                                                {RELIGION_OPTIONS.map((religion) => (
+                                                                    <option key={religion} value={religion}>
+                                                                        {religion}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
                                                         </td>
                                                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
                                                             <ActionIconButton

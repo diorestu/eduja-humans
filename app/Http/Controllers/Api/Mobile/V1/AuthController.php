@@ -36,9 +36,9 @@ class AuthController extends Controller
         if ($user->role === 'user') {
             return response()->json([
                 'success' => false,
-                'message' => 'Akun portal karyawan menggunakan login OTP email.',
+                'message' => 'Akun HSS (Humi Self-service) menggunakan login OTP email.',
                 'errors' => [
-                    'email' => ['Gunakan login OTP email untuk akun portal karyawan.'],
+                    'email' => ['Gunakan login OTP email untuk akun HSS (Humi Self-service).'],
                 ],
             ], 422);
         }
@@ -76,8 +76,8 @@ class AuthController extends Controller
             ->first();
 
         if (! $employee instanceof Employee || ! $employee->is_active || $employee->employment_status === 'resigned' || ($employee->offboarded_at !== null && $employee->offboarded_at->lte(today()))) {
-            return $this->validationError('Akun portal karyawan tidak aktif.', [
-                'employee_code' => ['Akun portal karyawan tidak aktif.'],
+            return $this->validationError('Akun HSS (Humi Self-service) tidak aktif.', [
+                'employee_code' => ['Akun HSS (Humi Self-service) tidak aktif.'],
             ]);
         }
 
@@ -92,22 +92,18 @@ class AuthController extends Controller
         $user = $portalAccounts->createOrSyncFromEmployee($employee);
 
         if (! $user) {
-            return $this->validationError('Akun portal karyawan belum dapat digunakan.', [
-                'phone' => ['Akun portal karyawan belum dapat digunakan.'],
+            return $this->validationError('Akun HSS (Humi Self-service) belum dapat digunakan.', [
+                'phone' => ['Akun HSS (Humi Self-service) belum dapat digunakan.'],
             ]);
         }
 
         if ($user->isSuspended()) {
-            return $this->validationError('Akun portal karyawan tidak aktif.', [
-                'employee_code' => ['Akun portal karyawan tidak aktif.'],
+            return $this->validationError('Akun HSS (Humi Self-service) tidak aktif.', [
+                'employee_code' => ['Akun HSS (Humi Self-service) tidak aktif.'],
             ]);
         }
 
-        $user->forceFill([
-            'email_verified_at' => now(),
-            'phone_verified_at' => now(),
-            'requires_password_change' => false,
-        ])->save();
+        $portalAccounts->markPortalIdentityVerified($user);
 
         if ($request->boolean('revoke_other_tokens', true)) {
             $user->tokens()->delete();
@@ -128,7 +124,7 @@ class AuthController extends Controller
                 'full_name' => $employee->full_name,
                 'phone' => $employee->phone,
             ],
-        ], 'Login portal karyawan berhasil.');
+        ], 'Login HSS berhasil.');
     }
 
     public function me(Request $request): JsonResponse

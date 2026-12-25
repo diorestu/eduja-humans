@@ -77,6 +77,7 @@ type OvertimeRow = {
     employee_id: number;
     employee_label: string;
     work_date: string;
+    shift_name: string | null;
     is_event: boolean;
     event_name: string | null;
     event_nominal: number | string | null;
@@ -147,6 +148,23 @@ const statusLabelMap: Record<string, string> = {
     approved: 'Approved',
     rejected: 'Rejected',
 };
+
+function formatDurationHours(totalHours: number | string): string {
+    const totalMinutes = Math.round(Number(totalHours) * 60);
+    if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) {
+        return '0 menit';
+    }
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours > 0 && minutes > 0) {
+        return `${hours} jam ${minutes} menit`;
+    }
+    if (hours > 0) {
+        return `${hours} jam`;
+    }
+
+    return `${minutes} menit`;
+}
 
 export default function OvertimePage() {
     const { overtimes, employees, filters, statusOptions, stats, overtimeEvents = [] } =
@@ -475,6 +493,7 @@ export default function OvertimePage() {
                                     <tr className="border-b text-left">
                                         <th className="px-3 py-2">Karyawan</th>
                                         <th className="px-3 py-2">Tanggal</th>
+                                        <th className="px-3 py-2">Shift</th>
                                         <th className="px-3 py-2">Tipe / Event</th>
                                         <th className="px-3 py-2">Jam</th>
                                         <th className="px-3 py-2">Break</th>
@@ -488,7 +507,7 @@ export default function OvertimePage() {
                                     {overtimes.data.length === 0 && (
                                         <tr>
                                             <td
-                                                colSpan={9}
+                                                colSpan={10}
                                                 className="px-3 py-6 text-center text-muted-foreground"
                                             >
                                                 Belum ada data lembur.
@@ -505,6 +524,15 @@ export default function OvertimePage() {
                                             </td>
                                             <td className="px-3 py-3">
                                                 {row.work_date}
+                                            </td>
+                                            <td className="px-3 py-3">
+                                                {row.shift_name ? (
+                                                    <Badge variant="outline">
+                                                        {row.shift_name}
+                                                    </Badge>
+                                                ) : (
+                                                    <span className="text-xs text-muted-foreground">-</span>
+                                                )}
                                             </td>
                                             <td className="px-3 py-3">
                                                 {row.is_event ? (
@@ -525,7 +553,7 @@ export default function OvertimePage() {
                                                 {row.break_minutes} menit
                                             </td>
                                             <td className="px-3 py-3">
-                                                {row.total_hours} jam
+                                                {formatDurationHours(row.total_hours)}
                                             </td>
                                             <td className="px-3 py-3">
                                                 {row.is_event && row.event_nominal !== null ? (
@@ -601,6 +629,7 @@ export default function OvertimePage() {
                         <div className="grid gap-2 text-sm">
                             <p><strong>Karyawan:</strong> {detailRow.employee_label}</p>
                             <p><strong>Tanggal:</strong> {detailRow.work_date}</p>
+                            <p><strong>Shift:</strong> {detailRow.shift_name ?? '-'}</p>
                             <p><strong>Tipe:</strong> {detailRow.is_event ? `Event (${detailRow.event_name})` : 'Reguler'}</p>
                             {detailRow.is_event && detailRow.event_nominal !== null && (
                                 <p><strong>Nominal Upah:</strong> Rp {Number(detailRow.event_nominal).toLocaleString('id-ID')}</p>
@@ -610,7 +639,7 @@ export default function OvertimePage() {
                                 {detailRow.end_time}
                             </p>
                             <p><strong>Break:</strong> {detailRow.break_minutes} menit</p>
-                            <p><strong>Total:</strong> {detailRow.total_hours} jam</p>
+                            <p><strong>Total:</strong> {formatDurationHours(detailRow.total_hours)}</p>
                             <p>
                                 <strong>Status:</strong>{' '}
                                 {statusLabelMap[detailRow.status] ??

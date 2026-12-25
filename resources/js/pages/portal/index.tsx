@@ -10,6 +10,7 @@ import {
     CircleCheck,
     ClipboardCheck,
     Clock3,
+    Coffee,
     HandCoins,
     History,
     LogOut,
@@ -21,7 +22,20 @@ import {
     Wallet,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import {
+    startTransition,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
+import {
+    Dialog,
+    DialogContent,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { notifyPortal, requestApi, translatePortalError } from './lib';
 import { PortalNavbar } from './navbar';
 import { PortalToastViewport } from './toast';
@@ -41,11 +55,21 @@ type AttendancePayload = {
     status: string;
     shift: ShiftPayload | null;
     check_in_at: string | null;
+    break_start_at?: string | null;
+    break_end_at?: string | null;
+    break_duration_minutes?: number | null;
     check_out_at: string | null;
     notes: string | null;
 };
 
 type PortalSummary = {
+    work_hour_quota?: {
+        week_start: string; week_end: string; worked_label: string; quota_label: string;
+        remaining_minutes: number; remaining_label: string; surplus_minutes: number;
+        surplus_label: string; available_label: string; available_minutes: number;
+        can_request_early_leave: boolean; shift_end: string | null;
+        requests: { id: number; date: string; time: string; minutes: number; status: string; rejection_reason: string | null }[];
+    } | null;
     user: {
         id: number;
         name: string;
@@ -76,8 +100,11 @@ type PortalSummary = {
         shift: ShiftPayload | null;
         attendance: AttendancePayload | null;
         open_attendance: AttendancePayload | null;
+        break_tracking_enabled?: boolean;
         can_clock_in: boolean;
         can_clock_out: boolean;
+        can_start_break?: boolean;
+        can_end_break?: boolean;
         hint: string;
     };
     cards: {
@@ -93,6 +120,16 @@ type PortalSummary = {
             net_salary: string | null;
         };
     };
+    notifications?: Array<{
+        id: number;
+        type: string;
+        title: string;
+        message: string;
+        url: string;
+        read_at: string | null;
+        created_at: string;
+    }>;
+    notification_unread_count?: number;
     announcements: Array<{
         id: number;
         title: string;
@@ -132,12 +169,17 @@ type PortalSummary = {
         overtimes: string;
         kasbons?: string;
         reimbursements?: string;
+        business_trips?: string;
+        exit_checklist?: string;
         payroll: string;
         activity?: string;
         profile?: string;
         dashboard: string;
     };
     features?: {
+        business_travel?: boolean;
+        exit_checklist?: boolean;
+        medical_benefits?: boolean;
         kasbon?: boolean;
         backup_attendance?: boolean;
     };
@@ -163,6 +205,8 @@ const fallbackLinks: PortalSummary['links'] = {
     leaves: '/portal/leaves',
     overtimes: '/portal/overtimes',
     reimbursements: '/portal/reimbursements',
+    business_trips: '/portal/business-trips',
+    exit_checklist: '/portal/exit-checklist',
     payroll: '/portal/payroll',
     activity: '/portal/activity',
     profile: '/portal/profile',
@@ -176,6 +220,8 @@ const quickLinks = [
     { key: 'overtimes', label: 'Lembur', icon: Clock3 },
     { key: 'kasbons', label: 'Kasbon', icon: HandCoins },
     { key: 'reimbursements', label: 'Reimburse', icon: ReceiptText },
+    { key: 'business_trips', label: 'Dinas', icon: CalendarDays },
+    { key: 'exit_checklist', label: 'Exit Checklist', icon: ReceiptText },
     { key: 'payroll', label: 'Payroll', icon: Wallet },
 ] as const;
 
@@ -293,6 +339,14 @@ const resolveAttendanceFocus = (
     };
 };
 
+const isBreakPendingBeforeClockOut = (
+    quickAction: PortalSummary['quick_action'] | null | undefined,
+): boolean =>
+    Boolean(
+        quickAction?.can_clock_out &&
+        (quickAction.can_start_break || quickAction.can_end_break),
+    );
+
 const initials = (value: string) =>
     value
         .split(' ')
@@ -303,11 +357,20 @@ const initials = (value: string) =>
         .toUpperCase();
 
 export default function PortalPage() {
-    const { companyLogoUrl } = usePage<{ companyLogoUrl?: string | null }>().props;
+    const { companyLogoUrl } = usePage<{ companyLogoUrl?: string | null }>()
+        .props;
     const [summary, setSummary] = useState<PortalSummary | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [loadFailed, setLoadFailed] = useState(false);
     const [reloadKey, setReloadKey] = useState(0);
+    const [isBreakSubmitting, setIsBreakSubmitting] = useState(false);
+    const [notificationsOpen, setNotificationsOpen] = useState(false);
+    const [earlyLeaveOpen, setEarlyLeaveOpen] = useState(false);
+    const [departureAt, setDepartureAt] = useState('');
+    const [departureReason, setDepartureReason] = useState('');
+    const [departureError, setDepartureError] = useState('');
+    const [sendingDeparture, setSendingDeparture] = useState(false);
+    const notificationButtonRef = useRef<HTMLButtonElement>(null);
     const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
     const cancelLogoutRef = useRef<HTMLButtonElement>(null);
 
@@ -325,7 +388,7 @@ export default function PortalPage() {
 
             try {
                 const response = await requestApi<PortalSummary>(
-                    '/portal/api/summary',
+                    '/portal/api/summary?view=home',
                 );
 
                 if (cancelled) {
@@ -346,9 +409,9 @@ export default function PortalPage() {
                     loadError instanceof Error
                         ? translatePortalError(
                               loadError.message,
-                              'Data portal tidak bisa dimuat.',
+                              'Data HSS tidak bisa dimuat.',
                           )
-                        : 'Data portal tidak bisa dimuat.',
+                        : 'Data HSS tidak bisa dimuat.',
                 );
                 setLoadFailed(true);
                 setIsLoading(false);
@@ -387,6 +450,8 @@ export default function PortalPage() {
     const visibleQuickLinks = useMemo(
         () =>
             quickLinks.filter((item) => {
+                if (item.key === 'exit_checklist') return summary?.features?.exit_checklist === true;
+                if (item.key === 'business_trips') return summary?.features?.business_travel === true;
                 if (item.key === 'kasbons') {
                     return summary?.features?.kasbon === true;
                 }
@@ -405,6 +470,45 @@ export default function PortalPage() {
         summary?.quick_action.open_attendance ??
         summary?.quick_action.attendance ??
         null;
+    const isAwaitingBreakCompletion = isBreakPendingBeforeClockOut(
+        summary?.quick_action,
+    );
+    const handleBreakAction = async (phase: 'start' | 'end') => {
+        if (!currentAttendance?.id || isBreakSubmitting) {
+            return;
+        }
+        setIsBreakSubmitting(true);
+        try {
+            const endpoint =
+                phase === 'start'
+                    ? `/portal/api/attendances/${currentAttendance.id}/break-start`
+                    : `/portal/api/attendances/${currentAttendance.id}/break-end`;
+            const response = await requestApi<AttendancePayload>(
+                endpoint,
+                'POST',
+            );
+            notifyPortal(
+                'success',
+                response.message ||
+                    (phase === 'start'
+                        ? 'Mulai istirahat berhasil dicatat.'
+                        : 'Selesai istirahat berhasil dicatat.'),
+            );
+            setReloadKey((value) => value + 1);
+        } catch (breakError) {
+            notifyPortal(
+                'error',
+                breakError instanceof Error
+                    ? translatePortalError(
+                          breakError.message,
+                          'Gagal mencatat istirahat.',
+                      )
+                    : 'Gagal mencatat istirahat.',
+            );
+        } finally {
+            setIsBreakSubmitting(false);
+        }
+    };
     const attentionItems = useMemo<AttentionItem[]>(() => {
         const items: AttentionItem[] = [];
         const announcement = summary?.announcements[0];
@@ -444,9 +548,113 @@ export default function PortalPage() {
         return items;
     }, [summary?.announcements, summary?.assets, summary?.surveys]);
 
+    const [readingNotification, setReadingNotification] = useState<
+        number | null
+    >(null);
+    const unreadNotifications = summary?.notification_unread_count ?? 0;
+    const notificationEmployeeId = summary?.employee?.id;
+    const loadEmployeeNotifications = useCallback(
+        async (silent = false) => {
+            if (!notificationEmployeeId) return;
+            try {
+                const response = await requestApi<{
+                    items: NonNullable<PortalSummary['notifications']>;
+                    unread_count: number;
+                }>('/portal/api/notifications');
+                setSummary((current) =>
+                    current
+                        ? {
+                              ...current,
+                              notifications: response.data.items,
+                              notification_unread_count:
+                                  response.data.unread_count,
+                          }
+                        : current,
+                );
+            } catch (error) {
+                if (!silent)
+                    notifyPortal(
+                        'error',
+                        error instanceof Error
+                            ? error.message
+                            : 'Pemberitahuan belum dapat dimuat.',
+                    );
+            }
+        },
+        [notificationEmployeeId],
+    );
+    useEffect(() => {
+        let refreshedAt = Date.now();
+        const refreshWhenVisible = () => {
+            if (
+                document.visibilityState !== 'visible' ||
+                Date.now() - refreshedAt < 60_000
+            )
+                return;
+            refreshedAt = Date.now();
+            void loadEmployeeNotifications(true);
+        };
+        window.addEventListener('focus', refreshWhenVisible);
+        document.addEventListener('visibilitychange', refreshWhenVisible);
+        return () => {
+            window.removeEventListener('focus', refreshWhenVisible);
+            document.removeEventListener(
+                'visibilitychange',
+                refreshWhenVisible,
+            );
+        };
+    }, [loadEmployeeNotifications]);
+
+    const openEmployeeNotification = async (
+        notification: NonNullable<PortalSummary['notifications']>[number],
+    ) => {
+        if (readingNotification !== null) return;
+        setReadingNotification(notification.id);
+        try {
+            await requestApi(
+                `/portal/api/notifications/${notification.id}/read`,
+                'POST',
+            );
+            window.location.assign(notification.url);
+        } catch (error) {
+            notifyPortal(
+                'error',
+                error instanceof Error
+                    ? error.message
+                    : 'Pemberitahuan belum bisa dibuka. Silakan coba lagi.',
+            );
+        } finally {
+            setReadingNotification(null);
+        }
+    };
+
+    const notificationItems = [
+        ...(summary?.announcements ?? []).map((item) => ({
+            key: `announcement-${item.id}`,
+            title: item.title,
+            label: 'Pengumuman',
+            href: '/portal/announcements',
+            icon: BellRing,
+        })),
+        ...(summary?.surveys ?? []).map((item) => ({
+            key: `survey-${item.id}`,
+            title: item.title,
+            label: 'Survei',
+            href: '/portal/surveys',
+            icon: ClipboardCheck,
+        })),
+        ...(summary?.assets ?? []).map((item) => ({
+            key: `asset-${item.id}`,
+            title: item.name,
+            label: 'Aset',
+            href: '/portal/assets',
+            icon: PackageCheck,
+        })),
+    ];
+
     return (
         <>
-            <Head title="Portal Karyawan">
+            <Head title="HSS (Humi Self-service)">
                 <meta name="apple-mobile-web-app-capable" content="yes" />
                 <meta
                     name="apple-mobile-web-app-status-bar-style"
@@ -486,9 +694,10 @@ export default function PortalPage() {
                                         <img
                                             src={effectiveAvatarUrl}
                                             alt={headlineName}
-                                            className="absolute inset-0 size-full rounded-full object-cover bg-white"
+                                            className="absolute inset-0 size-full rounded-full bg-white object-cover"
                                             onError={(e) => {
-                                                e.currentTarget.style.display = 'none';
+                                                e.currentTarget.style.display =
+                                                    'none';
                                             }}
                                         />
                                     ) : null}
@@ -499,18 +708,48 @@ export default function PortalPage() {
                                     </span>
                                     <span className="block truncate text-xs font-normal text-[var(--portal-color-paper)]">
                                         {summary?.employee?.position?.name ??
-                                            'Portal karyawan'}
+                                            'HSS (Humi Self-service)'}
                                     </span>
                                 </span>
                             </a>
-                            <button
-                                type="button"
-                                onClick={() => setLogoutConfirmOpen(true)}
-                                className="portal-pressable portal-focus-ring flex size-11 shrink-0 items-center justify-center rounded-full border border-rose-200 bg-rose-100/90 text-rose-700 shadow-sm transition-colors hover:bg-rose-200"
-                                aria-label="Keluar dari portal"
-                            >
-                                <LogOut className="size-[18px]" />
-                            </button>
+                            <div className="flex shrink-0 items-center gap-2">
+                                <button
+                                    type="button"
+                                    ref={notificationButtonRef}
+                                    onClick={() => {
+                                        setNotificationsOpen(true);
+                                        void loadEmployeeNotifications();
+                                    }}
+                                    disabled={!summary}
+                                    className="portal-pressable portal-focus-ring relative inline-flex size-11 items-center justify-center rounded-full bg-orange-600 text-white transition-colors hover:bg-orange-700 disabled:opacity-60"
+                                    aria-label={
+                                        summary
+                                            ? `Buka pemberitahuan, ${unreadNotifications} belum dibaca`
+                                            : 'Memuat pemberitahuan'
+                                    }
+                                    aria-haspopup="dialog"
+                                    aria-expanded={notificationsOpen}
+                                >
+                                    <BellRing
+                                        className="size-5"
+                                        aria-hidden="true"
+                                    />
+                                    <span
+                                        className="absolute -top-1 -right-1 flex min-h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-xs font-bold text-white tabular-nums"
+                                        aria-hidden="true"
+                                    >
+                                        {summary ? unreadNotifications : '…'}
+                                    </span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setLogoutConfirmOpen(true)}
+                                    className="portal-pressable portal-focus-ring inline-flex size-11 shrink-0 items-center justify-center text-white transition-opacity hover:opacity-75"
+                                    aria-label="Keluar dari HSS"
+                                >
+                                    <LogOut className="size-5" />
+                                </button>
+                            </div>
                         </header>
                     </div>
 
@@ -521,11 +760,11 @@ export default function PortalPage() {
                             <section className="rounded-[var(--portal-radius-surface)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] p-5">
                                 <RotateCcw className="size-6 text-[var(--portal-color-accent-strong)]" />
                                 <h1 className="portal-display mt-4 text-xl font-bold">
-                                    Data portal belum termuat
+                                    Data HSS belum termuat
                                 </h1>
                                 <p className="mt-2 text-sm leading-6 text-[var(--portal-color-muted)]">
                                     Periksa koneksi Anda, lalu muat ulang data
-                                    portal.
+                                    HSS.
                                 </p>
                                 <button
                                     type="button"
@@ -583,16 +822,135 @@ export default function PortalPage() {
                                             </div>
                                         </dl>
 
-                                        <a
-                                            href={attendanceFocus.href}
-                                            className="portal-pressable portal-focus-ring mt-4 flex min-h-12 items-center justify-between rounded-[var(--portal-radius-control)] bg-[#fb8500] px-4 text-sm font-bold whitespace-nowrap text-white shadow-sm transition-colors hover:bg-[#e07700]"
-                                        >
-                                            {attendanceFocus.actionLabel}
-                                            <ChevronRight className="size-5" />
-                                        </a>
+                                        {(summary?.quick_action
+                                            .break_tracking_enabled ||
+                                            currentAttendance?.break_start_at) && (
+                                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--portal-radius-control)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface-raised)] px-3 py-2 text-xs">
+                                                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--portal-color-ink-soft)]">
+                                                    <Coffee className="size-3.5 text-amber-600" />
+                                                    Istirahat
+                                                </span>
+                                                <span className="portal-tabular font-semibold text-[var(--portal-color-ink)]">
+                                                    {currentAttendance?.break_start_at
+                                                        ? currentAttendance?.break_end_at
+                                                            ? `${formatTime(currentAttendance.break_start_at)} – ${formatTime(currentAttendance.break_end_at)}${
+                                                                  currentAttendance.break_duration_minutes !==
+                                                                      null &&
+                                                                  currentAttendance.break_duration_minutes !==
+                                                                      undefined
+                                                                      ? ` (${currentAttendance.break_duration_minutes} mnt)`
+                                                                      : ''
+                                                              }`
+                                                            : `Sedang istirahat sejak ${formatTime(currentAttendance.break_start_at)}`
+                                                        : 'Belum istirahat'}
+                                                </span>
+                                            </div>
+                                        )}
+
+                                        <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+                                            {(summary?.quick_action
+                                                .can_start_break ||
+                                                summary?.quick_action
+                                                    .can_end_break) && (
+                                                <button
+                                                    type="button"
+                                                    disabled={isBreakSubmitting}
+                                                    autoFocus={
+                                                        isAwaitingBreakCompletion
+                                                    }
+                                                    onClick={() =>
+                                                        void handleBreakAction(
+                                                            summary.quick_action
+                                                                .can_start_break
+                                                                ? 'start'
+                                                                : 'end',
+                                                        )
+                                                    }
+                                                    className={`portal-pressable portal-focus-ring flex min-h-12 flex-1 items-center justify-between rounded-[var(--portal-radius-control)] px-4 text-sm font-bold whitespace-nowrap text-white shadow-sm ring-2 ring-offset-2 transition-colors disabled:opacity-60 ${
+                                                        summary.quick_action
+                                                            .can_start_break
+                                                            ? 'bg-[#fb8500] ring-[#fb8500]/30 hover:bg-[#e07700]'
+                                                            : 'bg-emerald-700 ring-emerald-700/30 hover:bg-emerald-800'
+                                                    }`}
+                                                >
+                                                    <span>
+                                                        {isBreakSubmitting
+                                                            ? 'Menyimpan...'
+                                                            : summary
+                                                                    .quick_action
+                                                                    .can_start_break
+                                                              ? 'Mulai Istirahat'
+                                                              : 'Selesai Istirahat'}
+                                                    </span>
+                                                    <Coffee className="size-5" />
+                                                </button>
+                                            )}
+
+                                            {!isAwaitingBreakCompletion && (
+                                                <a
+                                                    href={attendanceFocus.href}
+                                                    className="portal-pressable portal-focus-ring flex min-h-12 flex-1 items-center justify-between rounded-[var(--portal-radius-control)] bg-[#fb8500] px-4 text-sm font-bold whitespace-nowrap text-white shadow-sm transition-colors hover:bg-[#e07700]"
+                                                >
+                                                    {
+                                                        attendanceFocus.actionLabel
+                                                    }
+                                                    <ChevronRight className="size-5" />
+                                                </a>
+                                            )}
+                                        </div>
+
+                                        {isAwaitingBreakCompletion && (
+                                            <p className="mt-2.5 text-xs text-[var(--portal-color-muted)]">
+                                                Tombol Selesaikan kerja akan
+                                                muncul setelah data istirahat
+                                                selesai direkam.
+                                            </p>
+                                        )}
                                     </div>
                                 </section>
 
+                                {summary?.work_hour_quota && (
+                                    <section className="rounded-[var(--portal-radius-surface)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] p-4 sm:p-5" aria-labelledby="weekly-work-quota">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <div>
+                                                <h2 id="weekly-work-quota" className="text-sm font-bold">Jam Kerja Mingguan</h2>
+                                                <p className="mt-0.5 text-xs text-[var(--portal-color-muted)]">{summary.work_hour_quota.week_start} s.d. {summary.work_hour_quota.week_end}</p>
+                                            </div>
+                                            <p className="portal-tabular text-lg font-bold">{summary.work_hour_quota.worked_label} / {summary.work_hour_quota.quota_label}</p>
+                                        </div>
+                                        {summary.work_hour_quota.can_request_early_leave && (
+                                            <button
+                                                type="button"
+                                                className="portal-focus-ring portal-primary-bg mt-3 min-h-10 w-full rounded-[var(--portal-radius-control)] px-4 text-xs font-semibold text-white"
+                                                onClick={() => {
+                                                    setDepartureAt('');
+                                                    setDepartureReason('');
+                                                    setDepartureError('');
+                                                    setEarlyLeaveOpen(true);
+                                                }}
+                                            >
+                                                Ajukan Pulang Mendahului
+                                            </button>
+                                        )}
+                                        {summary.work_hour_quota.requests.length > 0 && (
+                                            <div className="mt-3 space-y-1.5 border-t border-[var(--portal-color-rule)] pt-2.5 text-xs text-[var(--portal-color-muted)]">
+                                                {summary.work_hour_quota.requests.map((request) => (
+                                                    <p key={request.id}>
+                                                        {request.date}, {request.time} ({request.minutes} mnt) ·{' '}
+                                                        <span className="font-semibold text-[var(--portal-color-ink)]">
+                                                            {request.status === 'pending'
+                                                                ? 'Menunggu approval'
+                                                                : request.status === 'approved'
+                                                                  ? 'Disetujui'
+                                                                  : 'Ditolak'}
+                                                        </span>
+                                                        {request.rejection_reason ? `: ${request.rejection_reason}` : ''}
+                                                    </p>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </section>
+                                )}
                                 <section aria-labelledby="quick-menu">
                                     <h2
                                         id="quick-menu"
@@ -611,8 +969,9 @@ export default function PortalPage() {
                                                         item.key as keyof PortalSummary['links']
                                                     ] ?? '#';
                                                 const pastel =
-                                                    quickLinkPastels[item.key] ??
-                                                    defaultQuickLinkPastel;
+                                                    quickLinkPastels[
+                                                        item.key
+                                                    ] ?? defaultQuickLinkPastel;
                                                 return (
                                                     <li
                                                         key={item.key}
@@ -647,95 +1006,42 @@ export default function PortalPage() {
                                     >
                                         Statistik
                                     </h2>
-                                    <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
+                                    <div className="mt-3 grid grid-cols-2 gap-2 sm:gap-3">
                                         <SummaryCard
                                             label="Cuti tahunan"
                                             value={`${summary?.cards.annual_leave_days ?? 0} hari`}
                                             icon={CalendarDays}
-                                            cardClassName="border-emerald-200/80 bg-emerald-50/70"
-                                            labelClassName="text-emerald-800/80"
-                                            badgeClassName="bg-emerald-100/90 text-emerald-700"
-                                            valueClassName="text-emerald-950"
+                                            cardClassName="border-purple-200/80 bg-purple-50/70"
+                                            labelClassName="text-purple-800/80"
+                                            badgeClassName="bg-purple-100/90 text-purple-700"
+                                            valueClassName="text-purple-950"
                                         />
                                         <a
                                             href={links.attendance}
-                                            className={`portal-pressable portal-focus-ring rounded-[var(--portal-radius-control)] border p-3 shadow-[var(--portal-shadow-raised)] transition-colors ${
-                                                (summary?.cards.attendance_penalty ?? 0) > 0
-                                                    ? 'border-amber-200/80 bg-amber-50/70'
-                                                    : 'border-teal-200/80 bg-teal-50/70'
-                                            }`}
+                                            className="portal-pressable portal-focus-ring rounded-[var(--portal-radius-control)] border border-red-200/80 bg-red-50/70 p-3 shadow-[var(--portal-shadow-raised)] transition-colors"
                                         >
-                                            <span
-                                                className={`flex items-center justify-between gap-2 ${
-                                                    (summary?.cards.attendance_penalty ?? 0) > 0
-                                                        ? 'text-amber-800/80'
-                                                        : 'text-teal-800/80'
-                                                }`}
-                                            >
+                                            <span className="flex items-center justify-between gap-2 text-red-800/80">
                                                 <span className="text-xs font-medium">
                                                     Denda absensi
                                                 </span>
-                                                <span
-                                                    className={`flex size-6 items-center justify-center rounded-md ${
-                                                        (summary?.cards.attendance_penalty ?? 0) > 0
-                                                            ? 'bg-amber-100/90 text-amber-700'
-                                                            : 'bg-teal-100/90 text-teal-700'
-                                                    }`}
-                                                >
-                                                    {(summary?.cards.attendance_penalty ?? 0) > 0 ? (
+                                                <span className="flex size-6 items-center justify-center rounded-md bg-red-100/90 text-red-700">
+                                                    {(summary?.cards
+                                                        .attendance_penalty ??
+                                                        0) > 0 ? (
                                                         <AlertCircle className="size-3.5" />
                                                     ) : (
                                                         <CircleCheck className="size-3.5" />
                                                     )}
                                                 </span>
                                             </span>
-                                            <span
-                                                className={`portal-tabular mt-3 block text-sm font-bold ${
-                                                    (summary?.cards.attendance_penalty ?? 0) > 0
-                                                        ? 'text-amber-950'
-                                                        : 'text-teal-950'
-                                                }`}
-                                            >
-                                                {formatRupiah(summary?.cards.attendance_penalty ?? 0)}
+                                            <span className="portal-tabular mt-3 block text-sm font-bold text-red-950">
+                                                {formatRupiah(
+                                                    summary?.cards
+                                                        .attendance_penalty ??
+                                                        0,
+                                                )}
                                             </span>
                                         </a>
-                                        <div
-                                            className={`rounded-[var(--portal-radius-control)] border p-3 shadow-[var(--portal-shadow-raised)] ${
-                                                attentionItems.length > 0
-                                                    ? 'border-purple-200/80 bg-purple-50/70'
-                                                    : 'border-sky-200/80 bg-sky-50/70'
-                                            }`}
-                                        >
-                                            <span
-                                                className={`flex items-center justify-between gap-2 ${
-                                                    attentionItems.length > 0
-                                                        ? 'text-purple-800/80'
-                                                        : 'text-sky-800/80'
-                                                }`}
-                                            >
-                                                <span className="text-xs font-medium">
-                                                    Perlu perhatian
-                                                </span>
-                                                <span
-                                                    className={`flex size-6 items-center justify-center rounded-md ${
-                                                        attentionItems.length > 0
-                                                            ? 'bg-purple-100/90 text-purple-700'
-                                                            : 'bg-sky-100/90 text-sky-700'
-                                                    }`}
-                                                >
-                                                    <BellRing className="size-3.5" />
-                                                </span>
-                                            </span>
-                                            <span
-                                                className={`portal-tabular mt-3 block text-sm font-bold ${
-                                                    attentionItems.length > 0
-                                                        ? 'text-purple-950'
-                                                        : 'text-sky-950'
-                                                }`}
-                                            >
-                                                {attentionItems.length} item
-                                            </span>
-                                        </div>
                                     </div>
                                 </section>
 
@@ -867,6 +1173,116 @@ export default function PortalPage() {
                     <PortalNavbar active="home" links={links} />
                 </div>
 
+                <Dialog open={earlyLeaveOpen} onOpenChange={setEarlyLeaveOpen}>
+                    <DialogContent aria-describedby="quota-departure-help" className="sm:max-w-md">
+                        <DialogTitle>Ajukan Pulang Mendahului</DialogTitle>
+                        <p id="quota-departure-help" className="text-sm">Surplus tersedia {summary?.work_hour_quota?.available_label}. Waktu mengikuti zona shift ({summary?.work_hour_quota?.shift_end?.slice(-6)}). Harus disetujui sebelum waktu pulang yang diminta.</p>
+                        <form className="space-y-4" onSubmit={async (event) => {
+                            event.preventDefault(); setSendingDeparture(true); setDepartureError('');
+                            try {
+                                const offset = summary?.work_hour_quota?.shift_end?.slice(-6) ?? '+08:00';
+                                const response = await requestApi<{ id: number }>('/portal/api/quota-early-leave', 'POST', { departure_at: `${departureAt}:00${offset}`, reason: departureReason });
+                                notifyPortal('success', response.message ?? 'Pengajuan dikirim.');
+                                setEarlyLeaveOpen(false); setReloadKey((current) => current + 1);
+                            } catch (error) { setDepartureError(error instanceof Error ? error.message : 'Pengajuan gagal. Coba lagi.'); }
+                            finally { setSendingDeparture(false); }
+                        }}>
+                            <label className="grid gap-2 text-sm">Tanggal dan jam pulang<Input type="datetime-local" required value={departureAt} onChange={(event) => setDepartureAt(event.target.value)} /></label>
+                            <label className="grid gap-2 text-sm">Alasan<textarea required maxLength={800} rows={3} className="rounded-md border bg-background p-3" value={departureReason} onChange={(event) => setDepartureReason(event.target.value)} /></label>
+                            {departureError && <p role="alert" className="text-sm text-red-700">{departureError}</p>}
+                            <p className="text-xs text-muted-foreground">Persetujuan membebaskan potongan sesuai menit yang disetujui. Tetap lakukan absensi pulang saat meninggalkan tempat kerja.</p>
+                            <button type="submit" disabled={sendingDeparture} className="portal-primary-bg min-h-11 w-full rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-60">{sendingDeparture ? 'Mengirim...' : 'Kirim Pengajuan'}</button>
+                        </form>
+                    </DialogContent>
+                </Dialog>
+                <Dialog
+                    open={notificationsOpen}
+                    onOpenChange={setNotificationsOpen}
+                >
+                    <DialogContent
+                        className="portal-page max-h-[85dvh] overflow-y-auto bg-white text-[var(--portal-color-ink)]"
+                        aria-describedby={undefined}
+                        onCloseAutoFocus={(event) => {
+                            event.preventDefault();
+                            notificationButtonRef.current?.focus();
+                        }}
+                    >
+                        <DialogTitle className="portal-display text-xl font-bold">
+                            {unreadNotifications} pesan
+                        </DialogTitle>
+                        <div className="divide-y divide-[var(--portal-color-rule)]">
+                            {(summary?.notifications ?? []).map((item) => (
+                                <button
+                                    key={`personal-${item.id}`}
+                                    type="button"
+                                    disabled={readingNotification !== null}
+                                    onClick={() =>
+                                        void openEmployeeNotification(item)
+                                    }
+                                    className="portal-focus-ring portal-pressable flex min-h-16 w-full items-start gap-3 py-3 text-left disabled:opacity-60"
+                                >
+                                    <BellRing
+                                        className={`mt-1 size-5 shrink-0 ${item.read_at ? 'text-[var(--portal-color-muted)]' : 'text-orange-700'}`}
+                                        aria-hidden="true"
+                                    />
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block text-sm font-semibold break-words">
+                                            {item.title}
+                                            {!item.read_at && (
+                                                <span className="ml-2 text-xs font-bold text-red-700">
+                                                    Baru
+                                                </span>
+                                            )}
+                                        </span>
+                                        <span className="mt-1 block text-sm text-[var(--portal-color-muted)]">
+                                            {item.message}
+                                        </span>
+                                        <time
+                                            dateTime={item.created_at}
+                                            className="mt-1 block text-xs text-[var(--portal-color-muted)]"
+                                        >
+                                            {new Date(
+                                                item.created_at,
+                                            ).toLocaleString('id-ID')}
+                                        </time>
+                                    </span>
+                                </button>
+                            ))}
+                            {notificationItems.map((item) => (
+                                <a
+                                    key={item.key}
+                                    href={item.href}
+                                    className="portal-focus-ring portal-pressable flex min-h-16 items-center gap-3 py-3"
+                                >
+                                    <item.icon
+                                        className="size-5 shrink-0 text-orange-700"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block text-xs text-[var(--portal-color-muted)]">
+                                            {item.label}
+                                        </span>
+                                        <span className="block text-sm font-semibold break-words">
+                                            {item.title}
+                                        </span>
+                                    </span>
+                                    <ChevronRight
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                </a>
+                            ))}
+                            {notificationItems.length === 0 &&
+                                (summary?.notifications?.length ?? 0) === 0 && (
+                                    <p className="py-6 text-sm text-[var(--portal-color-muted)]">
+                                        Belum ada pemberitahuan yang tersedia
+                                        untuk Anda.
+                                    </p>
+                                )}
+                        </div>
+                    </DialogContent>
+                </Dialog>
+
                 {logoutConfirmOpen ? (
                     <div
                         className="fixed inset-0 z-[var(--portal-z-modal)] flex items-end justify-center bg-[var(--portal-color-scrim)] px-4 py-5 backdrop-blur-sm sm:items-center"
@@ -887,11 +1303,11 @@ export default function PortalPage() {
                                 id="logout-dialog-title"
                                 className="portal-display mt-4 text-xl font-extrabold"
                             >
-                                Keluar dari portal?
+                                Keluar dari HSS?
                             </h2>
                             <p className="mt-2 text-sm leading-6 text-[var(--portal-color-muted)]">
-                                Anda perlu masuk kembali untuk membuka data
-                                portal karyawan.
+                                Anda perlu masuk kembali untuk membuka data HSS
+                                (Humi Self-service).
                             </p>
                             <div className="mt-6 grid grid-cols-2 gap-2">
                                 <button
@@ -961,7 +1377,7 @@ function SummaryCard({
 
 function PortalHomeSkeleton() {
     return (
-        <div className="space-y-7" aria-label="Memuat portal" aria-busy="true">
+        <div className="space-y-7" aria-label="Memuat HSS" aria-busy="true">
             <div className="h-72 animate-pulse rounded-[var(--portal-radius-surface)] bg-[var(--portal-color-surface-raised)]" />
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 {Array.from({ length: 3 }).map((_, index) => (

@@ -15,6 +15,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class NotificationController extends Controller
 {
+    use \App\Http\Controllers\Api\Mobile\V1\Concerns\InteractsWithSelfService;
+
     public function index(Request $request): Response
     {
         $validated = $request->validate([
@@ -50,6 +52,7 @@ class NotificationController extends Controller
             ]);
 
         return Inertia::render('hris/notifications/index', [
+            'registeredRecipients' => $this->registeredRecipients($request)->map(fn ($user) => ['id' => $user->id, 'name' => $user->employee->full_name ?: $user->name])->values(),
             'notifications' => $notifications,
             'filters' => $filters,
             'statusOptions' => ['draft', 'published', 'archived'],
@@ -60,6 +63,46 @@ class NotificationController extends Controller
                 'draft' => NotificationAnnouncement::query()->where('status', 'draft')->count(),
             ],
         ]);
+    }
+
+    private function registeredRecipients(Request $request): \Illuminate\Support\Collection
+    {
+        return \App\Models\User::query()->where('parent_user_id', $request->user()->accountOwnerId())
+            ->where('role', 'user')->orderBy('name')->get()
+            ->filter(function ($user): bool {
+                $employee = $this->resolveSelfServiceEmployee($user);
+                $user->setRelation('employee', $employee);
+
+                return $employee !== null;
+            })->values();
+    }
+
+    public function sendCustom(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:150'],
+            'message' => ['required', 'string', 'max:2000'],
+            'recipient_ids' => ['required', 'array', 'min:1'],
+            'recipient_ids.*' => ['required', 'integer', 'distinct'],
+        ]);
+        $recipients = $this->registeredRecipients($request)->whereIn('id', $data['recipient_ids']);
+        if ($recipients->count() !== count($data['recipient_ids'])) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['recipient_ids' => 'Penerima harus akun karyawan terdaftar di perusahaan Anda.']);
+        }
+        $ownerId = $request->user()->accountOwnerId();
+        $key = 'custom:'.\Illuminate\Support\Str::uuid();
+        \Illuminate\Support\Facades\DB::transaction(function () use ($recipients, $data, $ownerId, $key): void {
+            foreach ($recipients as $recipient) {
+                \App\Models\EmployeeInAppNotification::query()->create([
+                    'user_id' => $ownerId, 'employee_id' => $recipient->employee->id,
+                    'source_key' => $key.':'.$recipient->id, 'type' => 'custom',
+                    'title' => $data['title'], 'message' => $data['message'], 'url' => '/portal',
+                ]);
+                \App\Jobs\SendCustomEmployeePush::dispatch($ownerId, $recipient->id, $data['title'], $data['message'])->afterCommit();
+            }
+        });
+
+        return back()->with('success', 'Notifikasi tersimpan untuk '.$recipients->count().' penerima. Push diantrikan untuk perangkat yang mengaktifkan notifikasi.');
     }
 
     public function store(Request $request): RedirectResponse

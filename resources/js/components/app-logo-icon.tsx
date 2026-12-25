@@ -7,15 +7,15 @@ export default function AppLogoIcon(props: ComponentProps<'img'>) {
         <>
             <img
                 {...props}
-                src="/logo.svg"
+                src="/logo-light.png"
                 className={`${className} dark:hidden`}
-                alt={props.alt ?? 'Eduja Humans'}
+                alt={props.alt ?? 'Logo aplikasi'}
             />
             <img
                 {...props}
-                src="/logo-dark.svg"
+                src="/logo-dark.png"
                 className={`${className} hidden dark:block`}
-                alt={props.alt ?? 'Eduja Humans'}
+                alt={props.alt ?? 'Logo aplikasi'}
             />
         </>
     );

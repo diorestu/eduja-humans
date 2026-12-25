@@ -35,15 +35,15 @@ export function LandingNav({
             >
                 <Link
                     href="/"
-                    aria-label="Eduja Humans — halaman utama"
+                    aria-label="Humi — halaman utama"
                     className="flex h-11 w-[7.625rem] shrink-0 items-center justify-center rounded-[var(--landing-radius-control)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-color-focus)]"
                 >
                     <img
-                        src="/logo.svg"
+                        src="/humi-wordmark.png"
                         width={122}
                         height={32}
                         className="h-8 w-full object-contain"
-                        alt="Eduja Humans"
+                        alt="Humi"
                     />
                 </Link>
 

@@ -1,43 +1,60 @@
-import { CalendarClock, Check, Plus, Sparkles, Tag, Trash2, Users } from 'lucide-react';
-import { Head, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
+import { CalendarClock } from 'lucide-react';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import { Badge } from '@/components/ui/badge';
+import {
+    OvertimeSettingsSections,
+} from '@/components/settings/overtime-settings-sections';
+import type {
+    OvertimeEventItem,
+    OvertimeMinuteTier,
+    OvertimePositionOption,
+} from '@/components/settings/overtime-settings-sections';
+import { SettingsSectionNav } from '@/components/settings/settings-section-nav';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import {
-    formatThousandDigits,
-    normalizeDigitInput,
-} from '@/lib/currency-input';
+    describeCutoffDay,
+    parseEndOfMonthOffset,
+    previewCutoffSchedule,
+} from '@/lib/payroll-cutoff';
 import { edit } from '@/routes/profile';
 import type { BreadcrumbItem } from '@/types';
 
-export type OvertimeEventItem = {
-    code?: string;
-    name: string;
-    nominal: number;
-    unit?: 'kegiatan' | 'hari' | 'jam' | 'kehadiran';
-    position_ids?: number[];
-};
+export type { OvertimeEventItem, OvertimeMinuteTier };
 
-type PositionOption = {
-    id: number;
-    code: string;
-    name: string;
-};
+type PositionOption = OvertimePositionOption;
 
 type Settings = {
+    daily_allowance_half_pay_enabled?: boolean;
+    daily_allowance_late_hours?: number;
+    daily_allowance_early_hours?: number;
+    daily_allowance_half_pay_names?: string[];
+    use_scheduled_daily_payroll?: boolean;
     active_working_days: number;
+    payslip_template?: string;
+    company_saving_enabled?: boolean;
+    company_saving_label?: string;
+    company_saving_employee_amount?: number;
+    company_saving_company_amount?: number;
+    company_saving_min_balance?: number;
+    company_saving_disbursement_period?: string;
+    company_saving_resign_amount?: number;
     working_days_type?: 'fixed' | '5_days' | '6_days' | 'shift_count';
     payroll_cutoff_day?: string;
     payroll_period_start_day?: string | null;
+    payroll_cutoff_anchor_date?: string | null;
+    payroll_cutoff_working_days?: number;
+    payroll_cutoff_workweek?: '5_days' | '6_days';
+    payroll_cutoff_skip_holidays?: boolean;
     auto_deduct_leave_for_missing_checkout: boolean;
-    overtime_calculation_mode: 'hourly' | 'threshold_daily';
-    overtime_rate_type: 'formula' | 'fixed';
+    overtime_calculation_mode: 'hourly' | 'threshold_daily' | 'minute_tiered';
+    overtime_rate_type: 'formula' | 'fixed' | 'minute_tiered';
     overtime_fixed_rate_per_hour: number | null;
+    overtime_minute_tiers?: OvertimeMinuteTier[];
     overtime_threshold_hours: number;
     overtime_hour_divisor: number;
     overtime_multiplier_hour1: number;
@@ -45,6 +62,8 @@ type Settings = {
     overtime_events: OvertimeEventItem[];
     auto_overtime_from_attendance: boolean;
     auto_overtime_min_minutes: number;
+    kasbon_max_salary_percentage?: number;
+    kasbon_max_installments?: number;
     bpjs_kesehatan_enabled: boolean;
     bpjs_ketenagakerjaan_enabled: boolean;
     bpjs_jkk_enabled: boolean;
@@ -68,15 +87,39 @@ const breadcrumbs: BreadcrumbItem[] = [
 export default function PayrollSettings({
     settings,
     positions = [],
+    publicHolidayDates = [],
 }: {
     settings: Settings;
     positions?: PositionOption[];
+    publicHolidayDates?: string[];
 }) {
+    const defaultAnchorDate = (() => {
+        const now = new Date();
+        const prev = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 1, 27));
+        return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}-${String(prev.getUTCDate()).padStart(2, '0')}`;
+    })();
     const form = useForm({
         ...settings,
+        use_scheduled_daily_payroll: settings.use_scheduled_daily_payroll ?? false,
         working_days_type: settings.working_days_type ?? 'fixed',
         payroll_cutoff_day: settings.payroll_cutoff_day ?? 'end_of_month',
         payroll_period_start_day: settings.payroll_period_start_day ?? '',
+        payroll_cutoff_anchor_date: settings.payroll_cutoff_anchor_date ?? defaultAnchorDate,
+        payroll_cutoff_working_days: settings.payroll_cutoff_working_days ?? settings.active_working_days ?? 22,
+        payslip_template: settings.payslip_template ?? 'default',
+        daily_allowance_half_pay_enabled: settings.daily_allowance_half_pay_enabled ?? false,
+        daily_allowance_late_hours: settings.daily_allowance_late_hours ?? 2,
+        daily_allowance_early_hours: settings.daily_allowance_early_hours ?? 2,
+        daily_allowance_half_pay_names: settings.daily_allowance_half_pay_names ?? ['Tunjangan Makan', 'Tunjangan Transport'],
+        company_saving_enabled: settings.company_saving_enabled ?? false,
+        company_saving_label: settings.company_saving_label ?? 'Tabungan Perusahaan',
+        company_saving_employee_amount: settings.company_saving_employee_amount ?? 0,
+        company_saving_company_amount: settings.company_saving_company_amount ?? 0,
+        company_saving_min_balance: settings.company_saving_min_balance ?? 0,
+        company_saving_disbursement_period: settings.company_saving_disbursement_period ?? 'end_of_year',
+        company_saving_resign_amount: settings.company_saving_resign_amount ?? 0,
+        payroll_cutoff_workweek: settings.payroll_cutoff_workweek ?? '5_days',
+        payroll_cutoff_skip_holidays: settings.payroll_cutoff_skip_holidays ?? true,
         overtime_events: (settings.overtime_events ?? []).map((e) => ({
             code: e.code ?? '',
             name: e.name ?? '',
@@ -86,10 +129,17 @@ export default function PayrollSettings({
         })),
         overtime_fixed_rate_per_hour:
             settings.overtime_fixed_rate_per_hour ?? '',
+        overtime_minute_tiers: settings.overtime_minute_tiers ?? [
+            { from_minute: 10, to_minute: 30, nominal: 15000, description: 'Lembur 10-30 menit' },
+            { from_minute: 31, to_minute: 60, nominal: 30000, description: 'Lembur 31-60 menit' },
+            { from_minute: 61, to_minute: 90, nominal: 50000, description: 'Lembur 61-90 menit' },
+        ],
         auto_deduct_leave_for_missing_checkout:
             settings.auto_deduct_leave_for_missing_checkout,
         auto_overtime_from_attendance: settings.auto_overtime_from_attendance,
         auto_overtime_min_minutes: settings.auto_overtime_min_minutes ?? 30,
+        kasbon_max_salary_percentage: settings.kasbon_max_salary_percentage ?? 50,
+        kasbon_max_installments: settings.kasbon_max_installments ?? 12,
     });
 
     return (
@@ -97,10 +147,29 @@ export default function PayrollSettings({
             <Head title="Pengaturan Payroll & Lembur" />
             <SettingsLayout>
                 <div className="space-y-6">
-                    <Heading
-                        variant="small"
-                        title="Pengaturan Payroll & Lembur"
-                        description="Atur hari kerja, potongan cuti tanpa gaji, dan perhitungan upah lembur."
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <Heading
+                            variant="small"
+                            title="Pengaturan Payroll"
+                            description="Atur periode cut-off penggajian, perhitungan tarif lembur, BPJS, asuransi, dan kebijakan kasbon."
+                        />
+                        <Link
+                            href="/settings/overtime"
+                            className="text-xs font-medium text-primary hover:underline"
+                        >
+                            Buka Halaman Khusus Lembur →
+                        </Link>
+                    </div>
+
+                    <SettingsSectionNav
+                        items={[
+                            { id: 'payroll-period', label: 'Periode & Cut-off' },
+                            { id: 'overtime-scheme', label: 'Tarif Lembur' },
+                            { id: 'overtime-events', label: 'Event Lembur' },
+                            { id: 'payroll-leave-rule', label: 'Potongan Cuti' },
+                            { id: 'payroll-bpjs', label: 'BPJS & Asuransi' },
+                            { id: 'payroll-kasbon', label: 'Kasbon' },
+                        ]}
                     />
 
                     <form
@@ -112,7 +181,10 @@ export default function PayrollSettings({
                             });
                         }}
                     >
-                        <div className="rounded-xl border bg-card p-5 shadow-sm space-y-4">
+                        <div
+                            id="payroll-period"
+                            className="scroll-mt-20 rounded-xl border bg-card p-5 shadow-sm space-y-4"
+                        >
                             <div className="flex items-center gap-2 pb-2 border-b">
                                 <CalendarClock className="h-5 w-5 text-primary" />
                                 <div>
@@ -124,53 +196,362 @@ export default function PayrollSettings({
                             </div>
 
                             <div className="grid gap-5 grid-cols-1 md:grid-cols-2">
-                                <div className="space-y-2 min-w-0 w-full">
-                                    <Label htmlFor="payroll_cutoff_day">
-                                        Tanggal Cut-off Payroll
-                                    </Label>
-                                    <select
-                                        id="payroll_cutoff_day"
-                                        className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-primary truncate"
-                                        value={form.data.payroll_cutoff_day}
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'payroll_cutoff_day',
-                                                event.target.value,
-                                            )
-                                        }
-                                    >
-                                        <option value="end_of_month">
-                                            Akhir Bulan (Tgl 1 s/d Akhir Bulan)
-                                        </option>
-                                        {Array.from({ length: 28 }, (_, index) => {
-                                            const day = index + 1;
-                                            const startDay = day + 1;
-                                            return (
-                                                <option
-                                                    key={day}
-                                                    value={String(day)}
-                                                >
-                                                    Tanggal {day} (Siklus: Tgl {startDay} - {day})
-                                                </option>
-                                            );
-                                        })}
-                                    </select>
-                                    <p className="text-xs text-muted-foreground">
-                                        {form.data.payroll_cutoff_day === 'end_of_month'
-                                            ? 'Periode payroll dihitung penuh dari tanggal 1 s/d akhir bulan bersangkutan.'
-                                            : `Periode payroll dihitung dari tanggal ${Number(form.data.payroll_cutoff_day) + 1} bulan sebelumnya s/d tanggal ${form.data.payroll_cutoff_day} bulan berjalan.`}
-                                    </p>
-                                    <InputError
-                                        message={form.errors.payroll_cutoff_day}
-                                    />
-                                </div>
+                                {(() => {
+                                    const eomOffset = parseEndOfMonthOffset(form.data.payroll_cutoff_day);
+                                    const cutoffMode = form.data.payroll_cutoff_day === 'working_days'
+                                        ? 'working_days'
+                                        : eomOffset !== null
+                                            ? 'eom_minus'
+                                            : form.data.payroll_cutoff_day === 'end_of_month' || !form.data.payroll_cutoff_day
+                                                ? 'end_of_month'
+                                                : 'fixed';
+                                    const workingDaysOptions = {
+                                        anchorDate: form.data.payroll_cutoff_anchor_date,
+                                        workingDays: form.data.payroll_cutoff_working_days,
+                                        workweek: form.data.payroll_cutoff_workweek,
+                                        skipHolidays: form.data.payroll_cutoff_skip_holidays,
+                                        holidayDates: publicHolidayDates,
+                                    };
+                                    const cutoffSummary = describeCutoffDay(
+                                        form.data.payroll_cutoff_day,
+                                        form.data.payroll_period_start_day,
+                                        workingDaysOptions,
+                                    );
+                                    const now = new Date();
+                                    const startYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+                                    const previewRows = previewCutoffSchedule(
+                                        form.data.payroll_cutoff_day,
+                                        form.data.payroll_period_start_day,
+                                        startYm,
+                                        6,
+                                        workingDaysOptions,
+                                    );
 
+                                    return (
+                                        <>
+                                            <div className="space-y-2 min-w-0 w-full">
+                                                <Label htmlFor="payroll_cutoff_mode">
+                                                    Mode Siklus Cut-off Payroll
+                                                </Label>
+                                                <select
+                                                    id="payroll_cutoff_mode"
+                                                    className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-primary truncate"
+                                                    value={cutoffMode}
+                                                    onChange={(event) => {
+                                                        const mode = event.target.value;
+                                                        if (mode === 'end_of_month') {
+                                                            form.setData((prev) => ({
+                                                                ...prev,
+                                                                payroll_cutoff_day: 'end_of_month',
+                                                                payroll_period_start_day: '',
+                                                            }));
+                                                        } else if (mode === 'eom_minus') {
+                                                            form.setData((prev) => ({
+                                                                ...prev,
+                                                                payroll_cutoff_day:
+                                                                    parseEndOfMonthOffset(prev.payroll_cutoff_day) !== null
+                                                                        ? prev.payroll_cutoff_day
+                                                                        : 'eom_minus_3',
+                                                                payroll_period_start_day: '',
+                                                            }));
+                                                        } else if (mode === 'working_days') {
+                                                            form.setData((prev) => ({
+                                                                ...prev,
+                                                                payroll_cutoff_day: 'working_days',
+                                                                payroll_period_start_day: '',
+                                                                payroll_cutoff_anchor_date:
+                                                                    prev.payroll_cutoff_anchor_date || defaultAnchorDate,
+                                                                payroll_cutoff_working_days:
+                                                                    prev.payroll_cutoff_working_days || prev.active_working_days || 22,
+                                                            }));
+                                                        } else {
+                                                            form.setData((prev) => ({
+                                                                ...prev,
+                                                                payroll_cutoff_day:
+                                                                    prev.payroll_cutoff_day !== 'end_of_month' &&
+                                                                    prev.payroll_cutoff_day !== 'working_days' &&
+                                                                    parseEndOfMonthOffset(prev.payroll_cutoff_day) === null
+                                                                        ? prev.payroll_cutoff_day
+                                                                        : '25',
+                                                            }));
+                                                        }
+                                                    }}
+                                                >
+                                                    <option value="end_of_month">
+                                                        Akhir Bulan (Tgl 1 s/d Akhir Bulan)
+                                                    </option>
+                                                    <option value="working_days">
+                                                        Jumlah Hari Kerja Tetap (Dari Tanggal Cut-off Acuan)
+                                                    </option>
+                                                    <option value="eom_minus">
+                                                        Dinamis Sesuai Hari Kalender (H-N Akhir Bulan, mis. 29-27 / 28-28)
+                                                    </option>
+                                                    <option value="fixed">
+                                                        Tanggal Cut-off Tetap (Tgl 1 - 28)
+                                                    </option>
+                                                </select>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {cutoffSummary.description}
+                                                </p>
+                                                <InputError
+                                                    message={form.errors.payroll_cutoff_day}
+                                                />
+                                            </div>
+
+                                            {cutoffMode === 'eom_minus' && (
+                                                <div className="space-y-2 min-w-0 w-full">
+                                                    <Label htmlFor="payroll_cutoff_day">
+                                                        Batas Tutup Buku Sebelum Akhir Bulan
+                                                    </Label>
+                                                    <select
+                                                        id="payroll_cutoff_day"
+                                                        className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-primary truncate"
+                                                        value={form.data.payroll_cutoff_day}
+                                                        onChange={(event) =>
+                                                            form.setData(
+                                                                'payroll_cutoff_day',
+                                                                event.target.value,
+                                                            )
+                                                        }
+                                                    >
+                                                        {Array.from({ length: 15 }, (_, index) => {
+                                                            const offset = index + 1;
+                                                            const value = `eom_minus_${offset}`;
+                                                            const suffix =
+                                                                offset === 3
+                                                                    ? ' — Siklus 29-27 & 28-28'
+                                                                    : '';
+                                                            return (
+                                                                <option key={value} value={value}>
+                                                                    H-{offset} ({offset} hari sebelum akhir bulan{suffix})
+                                                                </option>
+                                                            );
+                                                        })}
+                                                    </select>
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Contoh H-3: bulan 30 hari berakhir tgl 27 (mulai 29) &amp; bulan 31 hari berakhir tgl 28 (mulai 28/29), tanpa tanggal terlewat atau ganda.
+                                                    </p>
+                                                </div>
+                                            )}
+
+                                            {cutoffMode === 'working_days' && (
+                                                <>
+                                                    <div className="space-y-2 min-w-0 w-full">
+                                                        <Label htmlFor="payroll_cutoff_anchor_date">
+                                                            Tanggal Cut-off Acuan (Stop Absensi Terakhir)
+                                                        </Label>
+                                                        <Input
+                                                            id="payroll_cutoff_anchor_date"
+                                                            type="date"
+                                                            className="w-full"
+                                                            value={form.data.payroll_cutoff_anchor_date ?? ''}
+                                                            onChange={(event) =>
+                                                                form.setData(
+                                                                    'payroll_cutoff_anchor_date',
+                                                                    event.target.value,
+                                                                )
+                                                            }
+                                                        />
+                                                        <p className="text-xs text-muted-foreground">
+                                                            Misal pilih 27 Nov 2026: periode Des 2026 otomatis dimulai 28 Nov 2026 dan dihitung sebanyak target hari kerja.
+                                                        </p>
+                                                        <InputError
+                                                            message={form.errors.payroll_cutoff_anchor_date}
+                                                        />
+                                                    </div>
+
+                                                    <div className="space-y-2 min-w-0 w-full">
+                                                        <Label htmlFor="payroll_cutoff_working_days">
+                                                            Target Hari Kerja per Periode
+                                                        </Label>
+                                                        <div className="relative">
+                                                            <Input
+                                                                id="payroll_cutoff_working_days"
+                                                                type="number"
+                                                                min="1"
+                                                                max="31"
+                                                                className="w-full pr-20"
+                                                                value={form.data.payroll_cutoff_working_days ?? 22}
+                                                                onChange={(event) =>
+                                                                    form.setData(
+                                                                        'payroll_cutoff_working_days',
+                                                                        Number(event.target.value),
+                                                                    )
+                                                                }
+                                                            />
+                                                            <span className="pointer-events-none absolute right-3 top-2.5 text-xs text-muted-foreground font-medium">
+                                                                hari kerja
+                                                            </span>
+                                                        </div>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            Jumlah hari kerja aktif yang selalu tetap di setiap bulan (akhir pekan &amp; libur dilewati).
+                                                        </p>
+                                                        <InputError
+                                                            message={form.errors.payroll_cutoff_working_days}
+                                                        />
+                                                    </div>
+
+                                                    <div className="space-y-2 min-w-0 w-full">
+                                                        <Label htmlFor="payroll_cutoff_workweek">
+                                                            Pola Hari Kerja Cut-off
+                                                        </Label>
+                                                        <select
+                                                            id="payroll_cutoff_workweek"
+                                                            className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-primary truncate"
+                                                            value={form.data.payroll_cutoff_workweek ?? '5_days'}
+                                                            onChange={(event) =>
+                                                                form.setData(
+                                                                    'payroll_cutoff_workweek',
+                                                                    event.target.value as '5_days' | '6_days',
+                                                                )
+                                                            }
+                                                        >
+                                                            <option value="5_days">
+                                                                5 Hari Kerja (Senin - Jumat)
+                                                            </option>
+                                                            <option value="6_days">
+                                                                6 Hari Kerja (Senin - Sabtu)
+                                                            </option>
+                                                        </select>
+                                                        <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                                                            <input
+                                                                id="payroll_cutoff_skip_holidays"
+                                                                type="checkbox"
+                                                                checked={Boolean(form.data.payroll_cutoff_skip_holidays)}
+                                                                onChange={(event) =>
+                                                                    form.setData(
+                                                                        'payroll_cutoff_skip_holidays',
+                                                                        event.target.checked,
+                                                                    )
+                                                                }
+                                                                className="size-4 rounded border-input accent-primary"
+                                                            />
+                                                            <span>
+                                                                Lewati hari libur nasional/kalender kerja saat menghitung hari kerja
+                                                            </span>
+                                                        </label>
+                                                        <InputError
+                                                            message={form.errors.payroll_cutoff_workweek}
+                                                        />
+                                                    </div>
+                                                </>
+                                            )}
+
+                                            {cutoffMode === 'fixed' && (
+                                                <>
+                                                    <div className="space-y-2 min-w-0 w-full">
+                                                        <Label htmlFor="payroll_cutoff_day">
+                                                            Tanggal Cut-off Payroll (Akhir Periode)
+                                                        </Label>
+                                                        <select
+                                                            id="payroll_cutoff_day"
+                                                            className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-primary truncate"
+                                                            value={form.data.payroll_cutoff_day}
+                                                            onChange={(event) =>
+                                                                form.setData(
+                                                                    'payroll_cutoff_day',
+                                                                    event.target.value,
+                                                                )
+                                                            }
+                                                        >
+                                                            {Array.from({ length: 28 }, (_, index) => {
+                                                                const day = index + 1;
+                                                                const startDay = day + 1;
+                                                                return (
+                                                                    <option
+                                                                        key={day}
+                                                                        value={String(day)}
+                                                                    >
+                                                                        Tanggal {day} (Default: Tgl {startDay} - {day})
+                                                                    </option>
+                                                                );
+                                                            })}
+                                                        </select>
+                                                    </div>
+
+                                                    <div className="space-y-2 min-w-0 w-full">
+                                                        <Label htmlFor="payroll_period_start_day">
+                                                            Tanggal Mulai Periode (Opsional)
+                                                        </Label>
+                                                        <select
+                                                            id="payroll_period_start_day"
+                                                            className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-primary truncate"
+                                                            value={form.data.payroll_period_start_day ?? ''}
+                                                            onChange={(event) =>
+                                                                form.setData(
+                                                                    'payroll_period_start_day',
+                                                                    event.target.value,
+                                                                )
+                                                            }
+                                                        >
+                                                            <option value="">
+                                                                Otomatis (Tgl{' '}
+                                                                {Number(form.data.payroll_cutoff_day) + 1}{' '}
+                                                                bulan sebelumnya)
+                                                            </option>
+                                                            {Array.from({ length: 31 }, (_, index) => {
+                                                                const day = index + 1;
+                                                                return (
+                                                                    <option key={day} value={String(day)}>
+                                                                        Tanggal {day} bulan sebelumnya
+                                                                    </option>
+                                                                );
+                                                            })}
+                                                        </select>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            Kosongkan agar otomatis dimulai sehari setelah tanggal cut-off bulan sebelumnya.
+                                                        </p>
+                                                        <InputError
+                                                            message={form.errors.payroll_period_start_day}
+                                                        />
+                                                    </div>
+                                                </>
+                                            )}
+
+                                            <div className="col-span-1 md:col-span-2 rounded-lg border bg-blue-50/60 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/50 p-3.5 text-xs text-blue-900 dark:text-blue-200 space-y-2">
+                                                <p className="font-semibold">
+                                                    Simulasi Rentang Cut-off ({cutoffSummary.shortLabel}):
+                                                </p>
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                                    {previewRows.map((row) => (
+                                                        <div
+                                                            key={row.periodLabel}
+                                                            className="flex items-center justify-between gap-2 rounded-md border border-blue-200/80 dark:border-blue-800/60 bg-white/80 dark:bg-slate-900/60 px-2.5 py-1.5"
+                                                        >
+                                                            <div>
+                                                                <p className="font-semibold text-foreground">
+                                                                    {row.periodLabel}
+                                                                </p>
+                                                                <p className="text-[11px] text-muted-foreground">
+                                                                    {row.startLabel} – {row.endLabel}
+                                                                </p>
+                                                            </div>
+                                                            <span className="rounded bg-blue-100 dark:bg-blue-900/60 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:text-blue-200 shrink-0">
+                                                                {row.workingDays
+                                                                    ? `${row.workingDays} hk · ${row.days} hr`
+                                                                    : `${row.days} hr`}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </>
+                                    );
+                                })()}
+
+                                <div className="space-y-2 rounded-md border bg-muted/20 p-4 md:col-span-2">
+                                    <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+                                        <input type="checkbox" className="mt-1 size-4" checked={form.data.use_scheduled_daily_payroll} onChange={(event) => form.setData((previous) => ({...previous, use_scheduled_daily_payroll: event.target.checked, ...(event.target.checked ? { active_working_days: 26, working_days_type: 'fixed' as const } : {})}))} />
+                                        <span><span className="font-semibold">Skema gaji sesuai jadwal — maksimal 26 hari</span><span className="mt-1 block text-muted-foreground">OFF, alpha, dan unpaid tidak dibayar; cuti berbayar tetap mendapat gapok. Lengkapi jadwal kerja periode tersebut. Tarif lembur = gapok ÷ 26 ÷ 7 dibulatkan naik ke Rp500, kelipatan 30 menit dibulatkan turun, maksimal 3 jam/hari. Override tarif per karyawan tetap dipakai bila aktif. Tambahan hari libur nasional masuk bonus.</span></span>
+                                    </label>
+                                </div>
                                 <div className="space-y-2 min-w-0 w-full">
                                     <Label htmlFor="working_days_type">
                                         Metode Hari Kerja Aktif
                                     </Label>
                                     <select
                                         id="working_days_type"
+                                        disabled={form.data.use_scheduled_daily_payroll}
                                         className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-primary truncate"
                                         value={form.data.working_days_type}
                                         onChange={(event) =>
@@ -208,6 +589,235 @@ export default function PayrollSettings({
                                 </div>
 
                                 <div className="space-y-2 min-w-0 w-full">
+                                    <Label htmlFor="payslip_template">
+                                        Model / Template Slip Gaji
+                                    </Label>
+                                    <select
+                                        id="payslip_template"
+                                        className="block h-10 w-full rounded-md border bg-background px-3 text-sm"
+                                        value={form.data.payslip_template ?? 'default'}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'payslip_template',
+                                                event.target.value,
+                                            )
+                                        }
+                                    >
+                                        <option value="default">
+                                            Standar (A5 Ringkas)
+                                        </option>
+                                        <option value="corporate">
+                                            Corporate / Lengkap (A4)
+                                        </option>
+                                    </select>
+                                </div>
+
+                                <div className="space-y-3 rounded-lg border p-4">
+                                    <label className="flex items-center gap-3 text-sm font-medium">
+                                        <input type="checkbox" checked={form.data.daily_allowance_half_pay_enabled} onChange={(event) => form.setData('daily_allowance_half_pay_enabled', event.target.checked)} />
+                                        Potongan setengah hari: gapok, makan dan transport
+                                    </label>
+                                    <p className="text-sm text-muted-foreground">Jika terlambat atau pulang awal melebihi batas, gapok dipotong sebesar gaji pokok bulanan ÷ hari kerja aktif ÷ 2. Makan dan transport harian masing-masing dipotong 50% sebagai potongan tambahan. Penghasilan tetap penuh. Dua pelanggaran pada tanggal yang sama dihitung sekali, menggantikan denda terlambat/pulang awal hari tersebut.</p>
+                                    {form.data.daily_allowance_half_pay_enabled && (
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            <label className="grid gap-2 text-sm">Terlambat di atas (jam)
+                                                <Input type="number" min="0" max="24" step="0.25" value={form.data.daily_allowance_late_hours} onChange={(event) => form.setData('daily_allowance_late_hours', Number(event.target.value))} />
+                                            </label>
+                                            <label className="grid gap-2 text-sm">Pulang awal di atas (jam)
+                                                <Input type="number" min="0" max="24" step="0.25" value={form.data.daily_allowance_early_hours} onChange={(event) => form.setData('daily_allowance_early_hours', Number(event.target.value))} />
+                                            </label>
+                                            {[0, 1].map((index) => (
+                                                <label key={index} className="grid gap-2 text-sm">Nama tunjangan {index === 0 ? 'makan' : 'transport'}
+                                                    <Input required value={form.data.daily_allowance_half_pay_names[index] ?? ''} onChange={(event) => { const names = [...form.data.daily_allowance_half_pay_names]; names[index] = event.target.value; form.setData('daily_allowance_half_pay_names', names); }} />
+                                                </label>
+                                            ))}
+                                            <p className="text-xs text-muted-foreground sm:col-span-2">Isi nama sesuai komponen tunjangan harian karyawan. Tunjangan bulanan dan komponen lain tidak terpengaruh.</p>
+                                        </div>
+                                    )}
+                                </div>
+                                <div className="space-y-3 rounded-lg border p-4">
+                                    <label className="flex cursor-pointer items-start gap-3">
+                                        <input
+                                            type="checkbox"
+                                            className="mt-1 size-4 rounded border-gray-300 text-primary focus:ring-primary"
+                                            checked={Boolean(
+                                                form.data.company_saving_enabled,
+                                            )}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'company_saving_enabled',
+                                                    e.target.checked,
+                                                )
+                                            }
+                                        />
+                                        <div>
+                                            <p className="text-sm font-medium">
+                                                Tabungan Perusahaan (Opsional)
+                                            </p>
+                                            <p className="text-xs text-muted-foreground">
+                                                Potong gaji karyawan untuk tabungan dan tambahkan kontribusi benefit dari perusahaan setiap bulan.
+                                            </p>
+                                        </div>
+                                    </label>
+                                    {form.data.company_saving_enabled && (
+                                        <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                                            <div className="space-y-1.5 sm:col-span-2">
+                                                <Label htmlFor="company_saving_label">
+                                                    Nama / Label Tabungan
+                                                </Label>
+                                                <Input
+                                                    id="company_saving_label"
+                                                    type="text"
+                                                    placeholder="Tabungan Perusahaan"
+                                                    value={
+                                                        form.data.company_saving_label ??
+                                                        'Tabungan Perusahaan'
+                                                    }
+                                                    onChange={(e) =>
+                                                        form.setData(
+                                                            'company_saving_label',
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                />
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <Label htmlFor="company_saving_employee_amount">
+                                                    Potongan Karyawan (Rp)
+                                                </Label>
+                                                <Input
+                                                    id="company_saving_employee_amount"
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    placeholder="0"
+                                                    value={
+                                                        !form.data.company_saving_employee_amount
+                                                            ? ''
+                                                            : Number(
+                                                                  form.data.company_saving_employee_amount,
+                                                              ).toLocaleString('id-ID')
+                                                    }
+                                                    onChange={(e) => {
+                                                        const raw = e.target.value.replace(/\D/g, '');
+                                                        form.setData(
+                                                            'company_saving_employee_amount',
+                                                            raw ? Number(raw) : 0,
+                                                        );
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <Label htmlFor="company_saving_company_amount">
+                                                    Benefit Perusahaan (Rp)
+                                                </Label>
+                                                <Input
+                                                    id="company_saving_company_amount"
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    placeholder="0"
+                                                    value={
+                                                        !form.data.company_saving_company_amount
+                                                            ? ''
+                                                            : Number(
+                                                                  form.data.company_saving_company_amount,
+                                                              ).toLocaleString('id-ID')
+                                                    }
+                                                    onChange={(e) => {
+                                                        const raw = e.target.value.replace(/\D/g, '');
+                                                        form.setData(
+                                                            'company_saving_company_amount',
+                                                            raw ? Number(raw) : 0,
+                                                        );
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <Label htmlFor="company_saving_min_balance">
+                                                    Minimum Saldo Mengendap (Rp)
+                                                </Label>
+                                                <Input
+                                                    id="company_saving_min_balance"
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    placeholder="0"
+                                                    value={
+                                                        !form.data.company_saving_min_balance
+                                                            ? ''
+                                                            : Number(
+                                                                  form.data.company_saving_min_balance,
+                                                              ).toLocaleString('id-ID')
+                                                    }
+                                                    onChange={(e) => {
+                                                        const raw = e.target.value.replace(/\D/g, '');
+                                                        form.setData(
+                                                            'company_saving_min_balance',
+                                                            raw ? Number(raw) : 0,
+                                                        );
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <Label htmlFor="company_saving_disbursement_period">
+                                                    Periode Tabungan Dicairkan
+                                                </Label>
+                                                <select
+                                                    id="company_saving_disbursement_period"
+                                                    className="block h-10 w-full rounded-md border bg-background px-3 text-sm"
+                                                    value={
+                                                        form.data.company_saving_disbursement_period ??
+                                                        'end_of_year'
+                                                    }
+                                                    onChange={(e) =>
+                                                        form.setData(
+                                                            'company_saving_disbursement_period',
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                >
+                                                    <option value="end_of_year">
+                                                        Setiap Akhir Tahun
+                                                    </option>
+                                                    <option value="12_months">
+                                                        Per 12 Bulan
+                                                    </option>
+                                                    <option value="6_months">
+                                                        Per 6 Bulan
+                                                    </option>
+                                                    <option value="resign">
+                                                        Saat Resign
+                                                    </option>
+                                                </select>
+                                            </div>
+                                            <div className="space-y-1.5 sm:col-span-2">
+                                                <Label htmlFor="company_saving_resign_amount">
+                                                    Nominal Dicairkan Jika Resign (Rp)
+                                                </Label>
+                                                <Input
+                                                    id="company_saving_resign_amount"
+                                                    type="text"
+                                                    inputMode="numeric"
+                                                    placeholder="0"
+                                                    value={
+                                                        !form.data.company_saving_resign_amount
+                                                            ? ''
+                                                            : Number(
+                                                                  form.data.company_saving_resign_amount,
+                                                              ).toLocaleString('id-ID')
+                                                    }
+                                                    onChange={(e) => {
+                                                        const raw = e.target.value.replace(/\D/g, '');
+                                                        form.setData(
+                                                            'company_saving_resign_amount',
+                                                            raw ? Number(raw) : 0,
+                                                        );
+                                                    }}
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="space-y-2 min-w-0 w-full">
                                     <Label htmlFor="active_working_days">
                                         {form.data.working_days_type === 'fixed'
                                             ? 'Hari Kerja Aktif Standar'
@@ -216,6 +826,7 @@ export default function PayrollSettings({
                                     <div className="relative">
                                         <Input
                                             id="active_working_days"
+                                            disabled={form.data.use_scheduled_daily_payroll}
                                             type="number"
                                             min="1"
                                             max="31"
@@ -241,532 +852,48 @@ export default function PayrollSettings({
                                         message={form.errors.active_working_days}
                                     />
                                 </div>
-
-                                <div className="col-span-1 md:col-span-2 rounded-lg border bg-blue-50/60 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/50 p-3.5 text-xs text-blue-900 dark:text-blue-200">
-                                    <p className="font-semibold mb-1">Dampak Pengaturan Cut-off terhadap Generate Payroll:</p>
-                                    <p className="leading-relaxed">
-                                        {form.data.payroll_cutoff_day === 'end_of_month'
-                                            ? 'Saat generate payroll untuk periode tertentu (misal September 2026), seluruh rekapan absensi, denda keterlambatan akumulatif, lembur, dan potongan otomatis dihitung untuk rentang 01 September s/d 30 September.'
-                                            : `Saat generate payroll untuk periode tertentu (misal September 2026), seluruh rekapan absensi, denda keterlambatan akumulatif, lembur, dan potongan otomatis dihitung untuk rentang ${Number(form.data.payroll_cutoff_day) + 1} bulan sebelumnya s/d ${form.data.payroll_cutoff_day} bulan berjalan.`}
-                                    </p>
-                                </div>
                             </div>
                         </div>
 
-                        <div className="grid gap-5 grid-cols-1 md:grid-cols-2">
-                            <div className="space-y-2 min-w-0 w-full">
-                                <Label htmlFor="overtime_calculation_mode">
-                                    Metode Hitung Lembur
-                                </Label>
-                                <select
-                                    id="overtime_calculation_mode"
-                                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                                    value={form.data.overtime_calculation_mode}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'overtime_calculation_mode',
-                                            event.target
-                                                .value as Settings['overtime_calculation_mode'],
-                                        )
-                                    }
-                                >
-                                    <option value="hourly">Per jam</option>
-                                    <option value="threshold_daily">
-                                        Per ambang jam
-                                    </option>
-                                </select>
+                        <OvertimeSettingsSections
+                            form={form}
+                            positions={positions}
+                        />
+
+                        <div
+                            id="payroll-leave-rule"
+                            className="scroll-mt-20 rounded-xl border bg-card p-5 shadow-xs space-y-3"
+                        >
+                            <div>
+                                <h3 className="text-sm font-semibold text-foreground">
+                                    Kebijakan Potongan Kehadiran &amp; Cuti
+                                </h3>
                                 <p className="text-xs text-muted-foreground">
-                                    Mode ambang menghitung setiap ambang yang
-                                    terpenuhi sebagai 8 jam / 1 hari.
+                                    Penyesuaian saldo cuti jika karyawan lupa
+                                    melakukan absensi pulang.
                                 </p>
-                                <InputError
-                                    message={
-                                        form.errors.overtime_calculation_mode
-                                    }
-                                />
                             </div>
-                            <div className="space-y-2 min-w-0 w-full">
-                                <Label htmlFor="overtime_threshold_hours">
-                                    Ambang Jam
-                                </Label>
-                                <Input
-                                    id="overtime_threshold_hours"
-                                    type="number"
-                                    min="1"
-                                    max="24"
-                                    className="w-full"
-                                    value={form.data.overtime_threshold_hours}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'overtime_threshold_hours',
-                                            Number(event.target.value),
-                                        )
-                                    }
-                                />
-                                <p className="text-xs text-muted-foreground">
-                                    Contoh: 10 jam dapat dihitung sebagai 8 jam
-                                    / 1 hari.
-                                </p>
-                                <InputError
-                                    message={
-                                        form.errors.overtime_threshold_hours
-                                    }
-                                />
-                            </div>
-                            <div className="space-y-2 min-w-0 w-full">
-                                <Label htmlFor="overtime_rate_type">
-                                    Skema Tarif Lembur
-                                </Label>
-                                <select
-                                    id="overtime_rate_type"
-                                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                                    value={form.data.overtime_rate_type}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'overtime_rate_type',
-                                            event.target
-                                                .value as Settings['overtime_rate_type'],
-                                        )
-                                    }
-                                >
-                                    <option value="formula">
-                                        Formula Gaji Pokok (Depnaker / Standar)
-                                    </option>
-                                    <option value="fixed">
-                                        Nominal Flat per Jam (Fixed Rate)
-                                    </option>
-                                </select>
-                                <p className="text-xs text-muted-foreground">
-                                    Pilih apakah upah lembur per jam dihitung
-                                    dari gaji pokok atau nominal tetap.
-                                </p>
-                                <InputError
-                                    message={form.errors.overtime_rate_type}
-                                />
-                            </div>
-
-                            {form.data.overtime_rate_type === 'fixed' ? (
-                                <div className="grid gap-2">
-                                    <Label htmlFor="overtime_fixed_rate_per_hour">
-                                        Nominal Lembur per Jam (Rp)
-                                    </Label>
-                                    <Input
-                                        id="overtime_fixed_rate_per_hour"
-                                        type="number"
-                                        min="0"
-                                        placeholder="Contoh: 20000"
-                                        value={
-                                            form.data
-                                                .overtime_fixed_rate_per_hour ??
-                                            ''
-                                        }
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'overtime_fixed_rate_per_hour',
-                                                event.target.value === ''
-                                                    ? ''
-                                                    : Number(
-                                                          event.target.value,
-                                                      ),
-                                            )
-                                        }
-                                    />
-                                    <p className="text-xs text-muted-foreground">
-                                        Nominal tetap per jam yang dibayarkan ke
-                                        karyawan tanpa menghitung gaji pokok.
-                                    </p>
-                                    <InputError
-                                        message={
-                                            form.errors
-                                                .overtime_fixed_rate_per_hour
-                                        }
-                                    />
-                                </div>
-                            ) : (
-                                <>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="overtime_hour_divisor">
-                                            Pembagi Jam
-                                        </Label>
-                                        <Input
-                                            id="overtime_hour_divisor"
-                                            type="number"
-                                            min="1"
-                                            value={
-                                                form.data.overtime_hour_divisor
-                                            }
-                                            onChange={(event) =>
-                                                form.setData(
-                                                    'overtime_hour_divisor',
-                                                    Number(event.target.value),
-                                                )
-                                            }
-                                        />
-                                        <p className="text-xs text-muted-foreground">
-                                            Gaji per jam = gaji pokok dibagi
-                                            divisor. Standar: 173 jam/bulan.
-                                        </p>
-                                        <InputError
-                                            message={
-                                                form.errors
-                                                    .overtime_hour_divisor
-                                            }
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="overtime_multiplier_hour1">
-                                            Multiplier Jam Pertama
-                                        </Label>
-                                        <Input
-                                            id="overtime_multiplier_hour1"
-                                            type="number"
-                                            step="0.1"
-                                            min="1"
-                                            value={
-                                                form.data
-                                                    .overtime_multiplier_hour1
-                                            }
-                                            onChange={(event) =>
-                                                form.setData(
-                                                    'overtime_multiplier_hour1',
-                                                    Number(event.target.value),
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={
-                                                form.errors
-                                                    .overtime_multiplier_hour1
-                                            }
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="overtime_multiplier_subsequent">
-                                            Multiplier Jam Selanjutnya
-                                        </Label>
-                                        <Input
-                                            id="overtime_multiplier_subsequent"
-                                            type="number"
-                                            step="0.1"
-                                            min="1"
-                                            value={
-                                                form.data
-                                                    .overtime_multiplier_subsequent
-                                            }
-                                            onChange={(event) =>
-                                                form.setData(
-                                                    'overtime_multiplier_subsequent',
-                                                    Number(event.target.value),
-                                                )
-                                            }
-                                        />
-                                        <InputError
-                                            message={
-                                                form.errors
-                                                    .overtime_multiplier_subsequent
-                                            }
-                                        />
-                                    </div>
-                                </>
-                            )}
-                        </div>
-
-                        <div className="space-y-4 rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs">
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-4">
-                                <div className="space-y-0.5">
-                                    <div className="flex items-center gap-2">
-                                        <div className="flex size-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                                            <CalendarClock className="size-4" />
-                                        </div>
-                                        <h3 className="text-sm font-semibold text-slate-900">
-                                            Event Lembur & Insentif per Jabatan
-                                        </h3>
-                                    </div>
-                                    <p className="text-xs text-slate-500 pl-9">
-                                        Kustomisasi jenis lembur/kegiatan khusus, tarif insentif, dan pembatasan jabatan karyawan yang berhak mengajukan.
-                                    </p>
-                                </div>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    onClick={() =>
-                                        form.setData('overtime_events', [
-                                            ...form.data.overtime_events,
-                                            { code: '', name: '', nominal: 0, unit: 'kegiatan', position_ids: [] },
-                                        ])
-                                    }
-                                    className="gap-1.5 text-xs font-medium self-start sm:self-auto"
-                                >
-                                    <Plus className="size-3.5" />
-                                    Tambah Event Baru
-                                </Button>
-                            </div>
-
-                            {form.data.overtime_events.length === 0 ? (
-                                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-8 text-center">
-                                    <div className="flex size-10 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                                        <Sparkles className="size-5" />
-                                    </div>
-                                    <p className="mt-2 text-xs font-medium text-slate-700">
-                                        Belum Ada Komponen Event Khusus
-                                    </p>
-                                    <p className="mt-0.5 max-w-sm text-[11px] text-slate-500">
-                                        Jika perusahaan memiliki insentif lembur event khusus (seperti event toko, stock opname, dinas luar), tambahkan di sini.
-                                    </p>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() =>
-                                            form.setData('overtime_events', [
-                                                { code: '', name: '', nominal: 0, unit: 'kegiatan', position_ids: [] },
-                                            ])
-                                        }
-                                        className="mt-3.5 h-8 gap-1.5 text-xs"
-                                    >
-                                        <Plus className="size-3.5" />
-                                        Buat Event Pertama
-                                    </Button>
-                                </div>
-                            ) : (
-                                <div className="space-y-4">
-                                    {form.data.overtime_events.map((event, index) => {
-                                        const selectedCount = (event.position_ids ?? []).length;
-                                        const isAllPositions = selectedCount === 0;
-
-                                        return (
-                                            <div
-                                                key={index}
-                                                className="group relative rounded-xl border border-slate-200/80 bg-slate-50/40 p-4 transition-all hover:border-slate-300 hover:bg-slate-50/70 hover:shadow-xs space-y-3.5"
-                                            >
-                                                {/* Header Card Event */}
-                                                <div className="flex items-center justify-between">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="flex size-5 items-center justify-center rounded-full bg-slate-200 text-[10px] font-bold text-slate-700">
-                                                            {index + 1}
-                                                        </span>
-                                                        <span className="text-xs font-medium text-slate-800">
-                                                            {event.name ? event.name : 'Event Baru (Belum diberi nama)'}
-                                                        </span>
-                                                        {event.code && (
-                                                            <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
-                                                                {event.code}
-                                                            </span>
-                                                        )}
-                                                    </div>
-
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        onClick={() => {
-                                                            const newEvents = [...form.data.overtime_events];
-                                                            newEvents.splice(index, 1);
-                                                            form.setData('overtime_events', newEvents);
-                                                        }}
-                                                        className="h-7 text-xs text-rose-500 hover:bg-rose-50 hover:text-rose-600 gap-1 px-2"
-                                                    >
-                                                        <Trash2 className="size-3.5" />
-                                                        Hapus
-                                                    </Button>
-                                                </div>
-
-                                                {/* Grid Input Utama */}
-                                                <div className="grid gap-3 grid-cols-1 md:grid-cols-12">
-                                                    <div className="md:col-span-3 space-y-1">
-                                                        <Label className="text-[11px] font-medium text-slate-600 flex items-center gap-1">
-                                                            <Tag className="size-3 text-slate-400" />
-                                                            Kode (Opsional)
-                                                        </Label>
-                                                        <Input
-                                                            placeholder="Misal: OT_EVENT"
-                                                            value={event.code ?? ''}
-                                                            className="h-9 bg-white text-xs font-mono"
-                                                            onChange={(e) => {
-                                                                const newEvents = [...form.data.overtime_events];
-                                                                newEvents[index].code = e.target.value.toUpperCase();
-                                                                form.setData('overtime_events', newEvents);
-                                                            }}
-                                                        />
-                                                    </div>
-
-                                                    <div className="md:col-span-4 space-y-1">
-                                                        <Label className="text-[11px] font-medium text-slate-600">
-                                                            Nama Event / Kegiatan <span className="text-rose-500">*</span>
-                                                        </Label>
-                                                        <Input
-                                                            placeholder="Misal: OT Event Toko / Bazaar"
-                                                            value={event.name}
-                                                            className="h-9 bg-white text-xs"
-                                                            required
-                                                            onChange={(e) => {
-                                                                const newEvents = [...form.data.overtime_events];
-                                                                newEvents[index].name = e.target.value;
-                                                                form.setData('overtime_events', newEvents);
-                                                            }}
-                                                        />
-                                                        <InputError
-                                                            message={
-                                                                (form.errors as Record<string, string>)[
-                                                                    `overtime_events.${index}.name`
-                                                                ]
-                                                            }
-                                                        />
-                                                    </div>
-
-                                                    <div className="md:col-span-3 space-y-1">
-                                                        <Label className="text-[11px] font-medium text-slate-600">
-                                                            Tarif Insentif <span className="text-rose-500">*</span>
-                                                        </Label>
-                                                        <div className="relative">
-                                                            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-xs text-slate-400">
-                                                                Rp
-                                                            </span>
-                                                            <Input
-                                                                type="text"
-                                                                inputMode="numeric"
-                                                                placeholder="0"
-                                                                value={event.nominal ? formatThousandDigits(event.nominal) : ''}
-                                                                className="h-9 bg-white pl-8 text-xs font-medium"
-                                                                required
-                                                                onChange={(e) => {
-                                                                    const raw = normalizeDigitInput(e.target.value);
-                                                                    const newEvents = [...form.data.overtime_events];
-                                                                    newEvents[index].nominal = raw ? Number(raw) : 0;
-                                                                    form.setData('overtime_events', newEvents);
-                                                                }}
-                                                            />
-                                                        </div>
-                                                        <InputError
-                                                            message={
-                                                                (form.errors as Record<string, string>)[
-                                                                    `overtime_events.${index}.nominal`
-                                                                ]
-                                                            }
-                                                        />
-                                                    </div>
-
-                                                    <div className="md:col-span-2 space-y-1">
-                                                        <Label className="text-[11px] font-medium text-slate-600">
-                                                            Hitungan Per
-                                                        </Label>
-                                                        <select
-                                                            className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs outline-none focus:border-primary"
-                                                            value={event.unit ?? 'kegiatan'}
-                                                            onChange={(e) => {
-                                                                const newEvents = [...form.data.overtime_events];
-                                                                newEvents[index].unit = e.target.value as 'kegiatan' | 'hari' | 'jam' | 'kehadiran';
-                                                                form.setData('overtime_events', newEvents);
-                                                            }}
-                                                        >
-                                                            <option value="kegiatan">Kegiatan</option>
-                                                            <option value="jam">Jam</option>
-                                                            <option value="hari">Hari</option>
-                                                            <option value="kehadiran">Kehadiran</option>
-                                                        </select>
-                                                    </div>
-                                                </div>
-
-                                                {/* Batasan Jabatan */}
-                                                <div className="rounded-lg border border-slate-200/60 bg-white p-3 space-y-2">
-                                                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <Users className="size-3.5 text-slate-400" />
-                                                            <span className="text-[11px] font-medium text-slate-700">
-                                                                Hak Akses Jabatan:
-                                                            </span>
-                                                            <span className="text-[11px] text-slate-500">
-                                                                {isAllPositions ? (
-                                                                    <Badge variant="secondary" className="font-normal text-[10px] py-0 px-1.5">
-                                                                        Semua Jabatan Bisa Mengajukan
-                                                                    </Badge>
-                                                                ) : (
-                                                                    <Badge variant="outline" className="font-medium text-[10px] text-indigo-700 border-indigo-200 bg-indigo-50/50 py-0 px-1.5">
-                                                                        Terbatas ({selectedCount} jabatan)
-                                                                    </Badge>
-                                                                )}
-                                                            </span>
-                                                        </div>
-
-                                                        {!isAllPositions && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    const newEvents = [...form.data.overtime_events];
-                                                                    newEvents[index].position_ids = [];
-                                                                    form.setData('overtime_events', newEvents);
-                                                                }}
-                                                                className="text-[10px] text-slate-500 hover:text-indigo-600 underline cursor-pointer"
-                                                            >
-                                                                Bebaskan ke Semua Jabatan
-                                                            </button>
-                                                        )}
-                                                    </div>
-
-                                                    <div className="flex flex-wrap gap-1.5 pt-1">
-                                                        {positions.map((pos) => {
-                                                            const isSelected = (event.position_ids ?? []).includes(pos.id);
-                                                            return (
-                                                                <button
-                                                                    key={pos.id}
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        const currentIds = event.position_ids ?? [];
-                                                                        const nextIds = isSelected
-                                                                            ? currentIds.filter((id) => id !== pos.id)
-                                                                            : [...currentIds, pos.id];
-                                                                        const newEvents = [...form.data.overtime_events];
-                                                                        newEvents[index].position_ids = nextIds;
-                                                                        form.setData('overtime_events', newEvents);
-                                                                    }}
-                                                                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-all cursor-pointer border ${
-                                                                        isSelected
-                                                                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                                                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-800'
-                                                                    }`}
-                                                                >
-                                                                    {isSelected && <Check className="size-3" />}
-                                                                    {pos.name}
-                                                                </button>
-                                                            );
-                                                        })}
-                                                        {positions.length === 0 && (
-                                                            <p className="text-[11px] text-slate-400 italic">
-                                                                Belum ada master data jabatan terdaftar.
-                                                            </p>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                            <InputError
-                                message={form.errors.overtime_events as string}
-                            />
-                        </div>
-
-                        <div className="space-y-4 rounded-lg border bg-slate-50/60 p-4">
-                            <label className="flex cursor-pointer items-start gap-3">
+                            <label className="flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/30 p-4">
                                 <input
                                     type="hidden"
-                                    name="auto_overtime_from_attendance"
+                                    name="auto_deduct_leave_for_missing_checkout"
                                     value={
-                                        form.data.auto_overtime_from_attendance
+                                        form.data
+                                            .auto_deduct_leave_for_missing_checkout
                                             ? '1'
                                             : '0'
                                     }
                                 />
                                 <input
-                                    id="auto_overtime_from_attendance"
+                                    id="auto_deduct_leave_for_missing_checkout"
                                     type="checkbox"
                                     checked={
-                                        form.data.auto_overtime_from_attendance
+                                        form.data
+                                            .auto_deduct_leave_for_missing_checkout
                                     }
                                     onChange={(event) =>
                                         form.setData(
-                                            'auto_overtime_from_attendance',
+                                            'auto_deduct_leave_for_missing_checkout',
                                             event.target.checked,
                                         )
                                     }
@@ -774,92 +901,20 @@ export default function PayrollSettings({
                                 />
                                 <span>
                                     <span className="block text-sm font-medium">
-                                        Otomatis catat lembur jika Clock Out
-                                        melebihi jam selesai shift
+                                        Potong saldo cuti bila lupa absen pulang
                                     </span>
                                     <span className="mt-1 block text-xs text-muted-foreground">
-                                        Saat karyawan absen pulang melebihi jam
-                                        shift, sistem otomatis membuat pengajuan
-                                        lembur dengan status &quot;Pending&quot;
-                                        (perlu approval).
+                                        Dijalankan saat Sync Kehadiran atau
+                                        sinkronisasi otomatis malam hari.
                                     </span>
                                 </span>
                             </label>
-
-                            {form.data.auto_overtime_from_attendance && (
-                                <div className="ml-7 grid max-w-sm gap-2 pt-1">
-                                    <Label htmlFor="auto_overtime_min_minutes">
-                                        Minimal Kelebihan Menit (Batas Awal
-                                        Lembur)
-                                    </Label>
-                                    <Input
-                                        id="auto_overtime_min_minutes"
-                                        type="number"
-                                        min="1"
-                                        max="480"
-                                        value={
-                                            form.data.auto_overtime_min_minutes
-                                        }
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'auto_overtime_min_minutes',
-                                                Number(event.target.value),
-                                            )
-                                        }
-                                    />
-                                    <p className="text-xs text-muted-foreground">
-                                        Contoh: 30 menit. Jika pulang lebih dari
-                                        30 menit setelah jam shift, kelebihan
-                                        tersebut otomatis dicatat lembur.
-                                    </p>
-                                    <InputError
-                                        message={
-                                            form.errors
-                                                .auto_overtime_min_minutes
-                                        }
-                                    />
-                                </div>
-                            )}
                         </div>
 
-                        <label className="flex items-start gap-3 rounded-lg border bg-slate-50/60 p-4">
-                            <input
-                                type="hidden"
-                                name="auto_deduct_leave_for_missing_checkout"
-                                value={
-                                    form.data
-                                        .auto_deduct_leave_for_missing_checkout
-                                        ? '1'
-                                        : '0'
-                                }
-                            />
-                            <input
-                                id="auto_deduct_leave_for_missing_checkout"
-                                type="checkbox"
-                                checked={
-                                    form.data
-                                        .auto_deduct_leave_for_missing_checkout
-                                }
-                                onChange={(event) =>
-                                    form.setData(
-                                        'auto_deduct_leave_for_missing_checkout',
-                                        event.target.checked,
-                                    )
-                                }
-                                className="mt-0.5 size-4 rounded border-input accent-primary"
-                            />
-                            <span>
-                                <span className="block text-sm font-medium">
-                                    Potong saldo cuti bila lupa absen pulang
-                                </span>
-                                <span className="mt-1 block text-xs text-muted-foreground">
-                                    Dijalankan saat Sync Kehadiran atau
-                                    sinkronisasi otomatis malam hari.
-                                </span>
-                            </span>
-                        </label>
-
-                        <div className="rounded-lg border bg-card p-5 space-y-6">
+                        <div
+                            id="payroll-bpjs"
+                            className="scroll-mt-20 rounded-lg border bg-card p-5 space-y-6"
+                        >
                             <div>
                                 <h3 className="text-base font-medium">Pengaturan BPJS & Asuransi Perusahaan</h3>
                                 <p className="text-xs text-muted-foreground">
@@ -1054,7 +1109,7 @@ export default function PayrollSettings({
                                                     }
                                                 />
                                                 <p className="text-xs text-muted-foreground">
-                                                    Default batas atas JP: Rp 10.042.300
+                                                    Default batas atas JP (2026): Rp 11.086.300
                                                 </p>
                                                 <InputError message={form.errors.bpjs_jp_wage_cap} />
                                             </div>
@@ -1119,6 +1174,70 @@ export default function PayrollSettings({
                                         </div>
                                     </div>
                                 )}
+                            </div>
+                        </div>
+
+                        <div
+                            id="payroll-kasbon"
+                            className="scroll-mt-20 space-y-4 rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs"
+                        >
+                            <div>
+                                <h3 className="text-sm font-semibold text-slate-900">
+                                    Pengaturan Batas &amp; Cicilan Kasbon
+                                </h3>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                    Tentukan maksimal nominal kasbon berdasarkan persentase gaji dan maksimal cicilan (berapa kali bayar).
+                                </p>
+                            </div>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="grid gap-2">
+                                    <Label htmlFor="kasbon_max_salary_percentage">
+                                        Maksimal Pengajuan dari Nominal Gaji (%)
+                                    </Label>
+                                    <Input
+                                        id="kasbon_max_salary_percentage"
+                                        type="number"
+                                        min="1"
+                                        max="100"
+                                        value={form.data.kasbon_max_salary_percentage}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'kasbon_max_salary_percentage',
+                                                Number(event.target.value),
+                                            )
+                                        }
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Default: 50% dari gaji pokok per periode.
+                                    </p>
+                                    <InputError
+                                        message={form.errors.kasbon_max_salary_percentage}
+                                    />
+                                </div>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="kasbon_max_installments">
+                                        Maksimal Berapa Kali Bayar (Cicilan)
+                                    </Label>
+                                    <Input
+                                        id="kasbon_max_installments"
+                                        type="number"
+                                        min="1"
+                                        max="60"
+                                        value={form.data.kasbon_max_installments}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'kasbon_max_installments',
+                                                Number(event.target.value),
+                                            )
+                                        }
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Jumlah maksimal cicilan bulanan yang diizinkan (default: 12 kali).
+                                    </p>
+                                    <InputError
+                                        message={form.errors.kasbon_max_installments}
+                                    />
+                                </div>
                             </div>
                         </div>
 

@@ -9,7 +9,32 @@ import {
     UsersRound,
     WalletCards,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import {
+    EmployeeMobilityCard,
+    InsuranceBurnrateCard,
+    PayrollBurnrateCard,
+    ReimburseRateCard
+
+
+
+
+} from '@/components/dashboard-analytics-charts';
+import type {EmployeeMobilitySummary, InsuranceBurnrateSummary, PayrollBurnrateSummary, ReimburseRateSummary} from '@/components/dashboard-analytics-charts';
+import {
+    EmploymentTypeCard,
+    TenureDistributionCard,
+} from '@/components/dashboard-employment-charts';
+import type { EmploymentCompositionData } from '@/components/dashboard-employment-charts';
+import type {ExecutiveInsightsData} from '@/components/dashboard-executive-qa';
+import {
+    GenderByDivisionCard,
+    PayrollByDivisionCard,
+    ReimburseByCategoryCard,
+    ResignReasonsCard
+
+} from '@/components/dashboard-pie-charts';
+import type {PieChartsData} from '@/components/dashboard-pie-charts';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -32,28 +57,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import {
-    EmployeeMobilityCard,
-    InsuranceBurnrateCard,
-    PayrollBurnrateCard,
-    ReimburseRateCard,
-    type EmployeeMobilitySummary,
-    type InsuranceBurnrateSummary,
-    type PayrollBurnrateSummary,
-    type ReimburseRateSummary,
-} from '@/components/dashboard-analytics-charts';
-import {
-    type ExecutiveInsightsData,
-} from '@/components/dashboard-executive-qa';
-import {
-    GenderByDivisionCard,
-    PayrollByDivisionCard,
-    ReimburseByCategoryCard,
-    ReimburseByDivisionCard,
-    ResignReasonsCard,
-    type PieChartsData,
-} from '@/components/dashboard-pie-charts';
 import AppLayout from '@/layouts/app-layout';
+import { watchDashboardRefresh } from '@/lib/dashboard-refresh';
 import { dashboard } from '@/routes';
 import type { BreadcrumbItem } from '@/types';
 
@@ -227,8 +232,6 @@ const formatRupiahCompact = (value: number | string) => {
 
 export default function Dashboard({
     stats,
-    attendanceChart,
-    executiveInsights,
     payrollBurnrate,
     insuranceBurnrate,
     employeeMobility,
@@ -237,12 +240,11 @@ export default function Dashboard({
     availablePeriods = [],
     availablePeriodOptions,
     actionQueue,
-    attendanceFocus,
-    recentRequests,
-    contractReminders,
     outsourcing,
     pieCharts,
+    dashboardCache,
 }: {
+    dashboardCache?: { generated_at: string; expires_at: string };
     stats: DashboardStats;
     attendanceChart: AttendancePoint[];
     executiveInsights: ExecutiveInsightsData;
@@ -262,8 +264,16 @@ export default function Dashboard({
     recentRequests: RecentRequests;
     contractReminders: ContractReminders;
     outsourcing: OutsourcingSummary;
-    pieCharts?: PieChartsData;
+    pieCharts?: PieChartsData & {
+        employment_composition?: EmploymentCompositionData;
+    };
 }) {
+    const cacheExpiresAt = dashboardCache?.expires_at;
+    useEffect(() => {
+        if (!cacheExpiresAt) return;
+        return watchDashboardRefresh(cacheExpiresAt, (onFinish) => router.reload({ onFinish }));
+    }, [cacheExpiresAt]);
+
     const { auth, companyFeatures } = usePage().props as {
         auth?: { user?: { name?: string | null } | null };
         companyFeatures?: { show_outsourcing_dashboard?: boolean };
@@ -373,6 +383,9 @@ export default function Dashboard({
                         <p className="text-sm text-muted-foreground">
                             Pantau kondisi tim, kehadiran, dan pekerjaan HR hari ini dari satu dashboard.
                         </p>
+                        {dashboardCache && <p className="mt-1 text-xs text-muted-foreground">
+                            Ringkasan disimpan hingga 3 jam · Diperbarui {new Date(dashboardCache.generated_at).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        </p>}
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
                         {/* Segmented Period Type Filter: Per Bulan, Per Kuartal, Per Semester */}
@@ -553,12 +566,12 @@ export default function Dashboard({
                     </div>
                 </div>
 
-                {/* Row 3: Employee Mobility (60%), Offboarding Reason (20%), Gender per Divisi (20% far right) */}
-                <div className="grid gap-3 grid-cols-1 lg:grid-cols-10">
-                    <div className="lg:col-span-6">
+                {/* Row 3: Employee Mobility (70%), Offboarding Reason (30%) */}
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-10">
+                    <div className="lg:col-span-7">
                         <EmployeeMobilityCard data={employeeMobility} />
                     </div>
-                    <div className="lg:col-span-2">
+                    <div className="lg:col-span-3">
                         {pieCharts?.resign_reasons && (
                             <ResignReasonsCard
                                 data={pieCharts.resign_reasons}
@@ -566,7 +579,22 @@ export default function Dashboard({
                             />
                         )}
                     </div>
-                    <div className="lg:col-span-2">
+                </div>
+
+                {/* Row 4: Komposisi Status Kerja, Masa Kerja (Tenure), Gender per Divisi */}
+                {(pieCharts?.employment_composition ||
+                    pieCharts?.gender_by_division) && (
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                        {pieCharts?.employment_composition && (
+                            <EmploymentTypeCard
+                                data={pieCharts.employment_composition}
+                            />
+                        )}
+                        {pieCharts?.employment_composition && (
+                            <TenureDistributionCard
+                                data={pieCharts.employment_composition}
+                            />
+                        )}
                         {pieCharts?.gender_by_division && (
                             <GenderByDivisionCard
                                 data={pieCharts.gender_by_division}
@@ -574,7 +602,7 @@ export default function Dashboard({
                             />
                         )}
                     </div>
-                </div>
+                )}
 
                 {companyFeatures?.show_outsourcing_dashboard !== false ? (
                     <Collapsible

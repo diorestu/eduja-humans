@@ -17,7 +17,15 @@ class AttendanceStatusService
     }
 
     /**
-     * @return array{status: string, late_minutes: int|null, late_level: string|null, late_penalty: float, is_half_day: bool}
+     * @return array{
+     *     status: string,
+     *     late_minutes: int|null,
+     *     late_level: string|null,
+     *     late_penalty: float,
+     *     early_leave_minutes: int|null,
+     *     early_leave_penalty: float,
+     *     is_half_day: bool
+     * }
      */
     public function resolveStatusAttributes(array $data, int $ownerId, ?string $timezone = null): array
     {
@@ -28,24 +36,46 @@ class AttendanceStatusService
             'late_minutes' => null,
             'late_level' => null,
             'late_penalty' => 0.0,
+            'early_leave_minutes' => null,
+            'early_leave_penalty' => 0.0,
             'is_half_day' => false,
         ];
 
-        if (! in_array($status, ['present', 'late'], true) || empty($data['check_in_at'])) {
+        if (! in_array($status, ['present', 'late'], true) || (empty($data['check_in_at']) && empty($data['check_out_at']))) {
+            return $result;
+        }
+
+        $employee = ! empty($data['employee_id'])
+            ? \App\Models\Employee::query()->withoutGlobalScopes()->with('allowances')->find($data['employee_id'])
+            : null;
+
+        if ($employee && (bool) ($employee->is_whitelisted ?? false)) {
+            if ($result['status'] === 'late') {
+                $result['status'] = 'present';
+            }
+
             return $result;
         }
 
         $shift = $this->resolveShift($data, $ownerId);
 
-        if (! $shift || $shift->is_day_off || (bool) ($shift->is_wfa ?? false) || $shift->start_time === null) {
+        if (! $shift || $shift->is_day_off || (bool) ($shift->is_wfa ?? false)) {
             return $result;
         }
 
         $setting = CompanySetting::query()->where('user_id', $ownerId)->first();
-
-        $tolerance = (int) ($setting?->late_tolerance_minutes ?? $shift->late_tolerance_minutes ?? 15);
-
+        $effectiveSetting = $this->effectivePenaltySetting($setting, $employee);
         $attendanceDate = Carbon::parse($data['attendance_date'])->toDateString();
+
+        $earlyLeave = $this->evaluateEarlyLeave($data, $shift, $effectiveSetting, $attendanceDate, $timezone);
+        $result['early_leave_minutes'] = $earlyLeave['early_leave_minutes'];
+        $result['early_leave_penalty'] = $earlyLeave['early_leave_penalty'];
+
+        if (empty($data['check_in_at']) || $shift->start_time === null) {
+            return $result;
+        }
+
+        $tolerance = (int) ($effectiveSetting?->late_tolerance_minutes ?? $shift->late_tolerance_minutes ?? 15);
         $shiftStart = Carbon::parse($attendanceDate.' '.$shift->start_time, $timezone);
         $latestAllowed = $shiftStart->copy()->addMinutes($tolerance)->endOfMinute();
         $checkIn = Carbon::parse($data['check_in_at'], config('app.timezone'))->setTimezone($timezone);
@@ -59,22 +89,18 @@ class AttendanceStatusService
         $lateMinutes = (int) $shiftStart->diffInMinutes($checkIn);
 
         $isHalfDay = false;
-        if ((bool) ($setting?->late_half_day_enabled ?? false)) {
-            $cutoff = (int) ($setting?->late_half_day_cutoff_minutes ?? 60);
+        if ((bool) ($effectiveSetting?->late_half_day_enabled ?? false)) {
+            $cutoff = (int) ($effectiveSetting?->late_half_day_cutoff_minutes ?? 60);
             if ($lateMinutes >= $cutoff) {
                 $isHalfDay = true;
             }
         }
 
-        $employee = ! empty($data['employee_id'])
-            ? \App\Models\Employee::query()->with('allowances')->find($data['employee_id'])
-            : null;
-
-        $latePenalty = $this->calculateLatePenalty($lateMinutes, $isHalfDay, $setting, $employee);
+        $latePenalty = $this->calculateLatePenalty($lateMinutes, $isHalfDay, $effectiveSetting, $employee);
         $lateLevel = $isHalfDay ? 'half_day' : $this->lateLevel($lateMinutes);
 
         // Auto deduct 0.5 days from annual leave if half-day rule is enabled and configured to deduct leave
-        if ($isHalfDay && (bool) ($setting?->late_half_day_deduct_leave ?? false) && ! empty($data['employee_id'])) {
+        if ($isHalfDay && (bool) ($effectiveSetting?->late_half_day_deduct_leave ?? false) && ! empty($data['employee_id'])) {
             $this->syncHalfDayLeaveDeduction($ownerId, (int) $data['employee_id'], $attendanceDate, $lateMinutes);
         }
 
@@ -83,8 +109,58 @@ class AttendanceStatusService
             'late_minutes' => $lateMinutes,
             'late_level' => $lateLevel,
             'late_penalty' => round($latePenalty, 2),
+            'early_leave_minutes' => $earlyLeave['early_leave_minutes'],
+            'early_leave_penalty' => $earlyLeave['early_leave_penalty'],
             'is_half_day' => $isHalfDay,
         ];
+    }
+
+    /**
+     * Resolve effective company penalty settings with per-employee overrides applied.
+     */
+    public function effectivePenaltySetting(?CompanySetting $setting, ?\App\Models\Employee $employee): ?CompanySetting
+    {
+        if (
+            ! $employee
+            || (! (bool) ($employee->override_late_penalty ?? false) && ! (bool) ($employee->override_early_leave_penalty ?? false))
+        ) {
+            return $setting;
+        }
+
+        $effective = $setting ? clone $setting : new CompanySetting;
+
+        foreach (['late', 'early_leave'] as $prefix) {
+            if (! (bool) ($employee->{"override_{$prefix}_penalty"} ?? false)) {
+                continue;
+            }
+
+            if ($employee->{"{$prefix}_penalty_enabled"} !== null) {
+                $effective->{"{$prefix}_penalty_enabled"} = (bool) $employee->{"{$prefix}_penalty_enabled"};
+            }
+            if ($employee->{"{$prefix}_tolerance_minutes"} !== null) {
+                $effective->{"{$prefix}_tolerance_minutes"} = (int) $employee->{"{$prefix}_tolerance_minutes"};
+            }
+            if ($employee->{"{$prefix}_penalty_type"} !== null) {
+                $effective->{"{$prefix}_penalty_type"} = $employee->{"{$prefix}_penalty_type"};
+            }
+            if ($employee->{"{$prefix}_penalty_tiers"} !== null) {
+                $effective->{"{$prefix}_penalty_tiers"} = (array) $employee->{"{$prefix}_penalty_tiers"};
+            }
+            if ($employee->{"{$prefix}_base_penalty_minutes"} !== null) {
+                $effective->{"{$prefix}_base_penalty_minutes"} = (int) $employee->{"{$prefix}_base_penalty_minutes"};
+            }
+            if ($employee->{"{$prefix}_base_penalty_amount"} !== null) {
+                $effective->{"{$prefix}_base_penalty_amount"} = (float) $employee->{"{$prefix}_base_penalty_amount"};
+            }
+            if ($employee->{"{$prefix}_incremental_penalty_amount"} !== null) {
+                $effective->{"{$prefix}_incremental_penalty_amount"} = (float) $employee->{"{$prefix}_incremental_penalty_amount"};
+            }
+            if ($employee->{"{$prefix}_incremental_unit_minutes"} !== null) {
+                $effective->{"{$prefix}_incremental_unit_minutes"} = max(1, (int) $employee->{"{$prefix}_incremental_unit_minutes"});
+            }
+        }
+
+        return $effective;
     }
 
     public function calculateLatePenalty(
@@ -94,7 +170,13 @@ class AttendanceStatusService
         ?\App\Models\Employee $employee = null,
         ?int $activeWorkingDays = null
     ): float {
+        $setting = $this->effectivePenaltySetting($setting, $employee);
+
         if (! $setting) {
+            return 0.0;
+        }
+
+        if ($employee && (bool) ($employee->override_late_penalty ?? false) && ! (bool) $setting->late_penalty_enabled) {
             return 0.0;
         }
 
@@ -108,14 +190,13 @@ class AttendanceStatusService
                 return (float) $setting->late_half_day_penalty_amount;
             }
 
-            // Prorate half day: 50% of standard daily wage (base salary + active allowances / active working days)
+            // Half-day attendance deductions apply to base salary only.
             if ($employee) {
                 $baseSalary = (float) ($employee->base_salary ?? 0);
-                $allowances = (float) $employee->allowances->where('is_active', true)->sum('amount');
                 $activeDays = $activeWorkingDays ?? $setting->resolveActiveWorkingDays(null, null, $employee);
                 $dailyRate = $employee->employment_type === 'DW'
                     ? (float) ($employee->daily_wage ?? 0)
-                    : (($baseSalary + $allowances) / $activeDays);
+                    : ($baseSalary / $activeDays);
 
                 return round(0.5 * $dailyRate, 2);
             }
@@ -129,26 +210,200 @@ class AttendanceStatusService
             return 0.0;
         }
 
-        $type = $setting->late_penalty_type ?? 'tiered';
+        return $this->calculateMinutePenalty(
+            minutes: $lateMinutes,
+            type: $setting->late_penalty_type ?? 'tiered',
+            tiers: (array) ($setting->late_penalty_tiers ?? []),
+            baseMinutes: (int) ($setting->late_base_penalty_minutes ?? 15),
+            baseAmount: (float) ($setting->late_base_penalty_amount ?? 0),
+            incrementAmount: (float) ($setting->late_incremental_penalty_amount ?? 0),
+            unitMinutes: max(1, (int) ($setting->late_incremental_unit_minutes ?? 1)),
+            allowZeroFallback: true,
+        );
+    }
 
+    public function calculateEarlyLeavePenalty(
+        int $earlyLeaveMinutes,
+        ?CompanySetting $setting,
+    ): float {
+        if (! $setting || ! (bool) $setting->early_leave_penalty_enabled || $earlyLeaveMinutes <= 0) {
+            return 0.0;
+        }
+
+        return $this->calculateMinutePenalty(
+            minutes: $earlyLeaveMinutes,
+            type: $setting->early_leave_penalty_type ?? 'tiered',
+            tiers: (array) ($setting->early_leave_penalty_tiers ?? []),
+            baseMinutes: (int) ($setting->early_leave_base_penalty_minutes ?? 30),
+            baseAmount: (float) ($setting->early_leave_base_penalty_amount ?? 0),
+            incrementAmount: (float) ($setting->early_leave_incremental_penalty_amount ?? 0),
+            unitMinutes: max(1, (int) ($setting->early_leave_incremental_unit_minutes ?? 30)),
+            allowZeroFallback: false,
+        );
+    }
+
+    public function calculateEarlyLeavePenaltyForAttendance(
+        EmployeeAttendance $attendance,
+        ?CompanySetting $setting,
+        ?WorkShift $shift = null,
+        bool $syncAttendanceRecord = false,
+        ?\App\Models\Employee $employee = null,
+    ): float {
+        $employee ??= $attendance->employee
+            ?? ($attendance->employee_id ? \App\Models\Employee::query()->withoutGlobalScopes()->find($attendance->employee_id) : null);
+
+        if ($employee && (bool) ($employee->is_whitelisted ?? false)) {
+            if ($syncAttendanceRecord && $attendance->exists && ((float) ($attendance->early_leave_penalty ?? 0) > 0 || $attendance->early_leave_minutes !== null)) {
+                $attendance->updateQuietly(['early_leave_minutes' => null, 'early_leave_penalty' => 0.0]);
+            }
+
+            return 0.0;
+        }
+
+        $ownerId = (int) ($attendance->user_id ?: ($employee?->user_id ?? 0));
+        $setting ??= CompanySetting::query()->where('user_id', $ownerId)->first();
+        $setting = $this->effectivePenaltySetting($setting, $employee);
+
+        if (! $setting) {
+            return (float) ($attendance->early_leave_penalty ?? 0);
+        }
+
+        $shift ??= $this->resolveShift([
+            'shift_id' => $attendance->shift_id,
+            'employee_id' => $attendance->employee_id,
+            'attendance_date' => $attendance->attendance_date?->toDateString(),
+            'check_in_at' => $attendance->check_in_at,
+        ], $ownerId);
+
+        if ($shift && ((bool) $shift->is_wfa || (bool) $shift->is_day_off)) {
+            if ($syncAttendanceRecord && $attendance->exists && ((float) ($attendance->early_leave_penalty ?? 0) > 0 || $attendance->early_leave_minutes !== null)) {
+                $attendance->updateQuietly(['early_leave_minutes' => null, 'early_leave_penalty' => 0.0]);
+            }
+
+            return 0.0;
+        }
+
+        $earlyMinutes = (int) ($attendance->early_leave_minutes ?? 0);
+
+        if (! empty($attendance->check_out_at) && $shift && $shift->end_time !== null) {
+            $timezone = $attendance->timezone ?: ($attendance->employee?->timezone ?: config('app.timezone'));
+            $attendanceDate = Carbon::parse($attendance->attendance_date)->toDateString();
+            $eval = $this->evaluateEarlyLeave([
+                'employee_id' => $attendance->employee_id,
+                'status' => $attendance->status,
+                'check_out_at' => $attendance->check_out_at,
+            ], $shift, $setting, $attendanceDate, $timezone);
+
+            if ($syncAttendanceRecord && $attendance->exists) {
+                $update = [];
+                if ($attendance->early_leave_minutes !== $eval['early_leave_minutes']) {
+                    $update['early_leave_minutes'] = $eval['early_leave_minutes'];
+                }
+                if ((float) ($attendance->early_leave_penalty ?? 0) !== (float) $eval['early_leave_penalty']) {
+                    $update['early_leave_penalty'] = $eval['early_leave_penalty'];
+                }
+                if (! empty($update)) {
+                    $attendance->updateQuietly($update);
+                }
+            }
+
+            return (float) $eval['early_leave_penalty'];
+        }
+
+        if (! (bool) $setting->early_leave_penalty_enabled || $earlyMinutes <= 0) {
+            if ($syncAttendanceRecord && $attendance->exists && (float) ($attendance->early_leave_penalty ?? 0) > 0) {
+                $attendance->updateQuietly(['early_leave_penalty' => 0.0]);
+            }
+
+            return 0.0;
+        }
+
+        $exempt = app(QuotaEarlyLeaveService::class)->exemptMinutes($ownerId, (int) $attendance->employee_id, $attendance->attendance_date->toDateString());
+        $calculated = round($this->calculateEarlyLeavePenalty(max(0, $earlyMinutes - $exempt), $setting), 2);
+        if ($syncAttendanceRecord && $attendance->exists && (float) ($attendance->early_leave_penalty ?? 0) !== $calculated) {
+            $attendance->updateQuietly(['early_leave_penalty' => $calculated]);
+        }
+
+        return $calculated;
+    }
+
+    /**
+     * Evaluate early clock-out minutes and penalty against shift end time and tolerance.
+     *
+     * @return array{early_leave_minutes: int|null, early_leave_penalty: float}
+     */
+    private function evaluateEarlyLeave(
+        array $data,
+        WorkShift $shift,
+        ?CompanySetting $setting,
+        string $attendanceDate,
+        string $timezone,
+    ): array {
+        $status = (string) ($data['status'] ?? 'present');
+        if (! in_array($status, ['present', 'late'], true) || empty($data['check_out_at']) || $shift->end_time === null) {
+            return [
+                'early_leave_minutes' => null,
+                'early_leave_penalty' => 0.0,
+            ];
+        }
+
+        $shiftStart = $shift->start_time !== null
+            ? Carbon::parse($attendanceDate.' '.$shift->start_time, $timezone)
+            : Carbon::parse($attendanceDate.' 00:00:00', $timezone);
+        $shiftEnd = Carbon::parse($attendanceDate.' '.$shift->end_time, $timezone);
+        if ($shift->start_time !== null && $shiftEnd->lte($shiftStart)) {
+            $shiftEnd->addDay();
+        }
+
+        $tolerance = max(0, (int) ($setting?->early_leave_tolerance_minutes ?? 0));
+        $earliestAllowed = $shiftEnd->copy()->subMinutes($tolerance)->startOfMinute();
+        $checkOut = $data['check_out_at'] instanceof \DateTimeInterface
+            ? Carbon::instance($data['check_out_at'])->setTimezone($timezone)
+            : Carbon::parse($data['check_out_at'], config('app.timezone'))->setTimezone($timezone);
+
+        if (! $checkOut->lt($earliestAllowed)) {
+            return [
+                'early_leave_minutes' => null,
+                'early_leave_penalty' => 0.0,
+            ];
+        }
+
+        $earlyMinutes = (int) $checkOut->diffInMinutes($shiftEnd);
+        $exempt = ! empty($data['employee_id']) ? app(QuotaEarlyLeaveService::class)->exemptMinutes((int) $setting?->user_id, (int) $data['employee_id'], $attendanceDate) : 0;
+        $penalty = round($this->calculateEarlyLeavePenalty(max(0, $earlyMinutes - $exempt), $setting), 2);
+
+        return [
+            'early_leave_minutes' => $earlyMinutes,
+            'early_leave_penalty' => $penalty,
+        ];
+    }
+
+    /**
+     * Calculate penalty using shared tiered or progressive minute rules.
+     *
+     * @param  array<int, array<string, mixed>>  $tiers
+     */
+    private function calculateMinutePenalty(
+        int $minutes,
+        string $type,
+        array $tiers,
+        int $baseMinutes,
+        float $baseAmount,
+        float $incrementAmount,
+        int $unitMinutes,
+        bool $allowZeroFallback = true,
+    ): float {
         if ($type === 'progressive') {
-            $baseMin = (int) ($setting->late_base_penalty_minutes ?? 15);
-            $baseAmount = (float) ($setting->late_base_penalty_amount ?? 0);
-            $incrementAmount = (float) ($setting->late_incremental_penalty_amount ?? 0);
-            $unit = max(1, (int) ($setting->late_incremental_unit_minutes ?? 1));
-
-            if ($lateMinutes <= $baseMin) {
+            if ($minutes <= $baseMinutes) {
                 return $baseAmount > 0 ? $baseAmount : 0.0;
             }
 
-            $extraMinutes = $lateMinutes - $baseMin;
-            $increments = (int) floor($extraMinutes / $unit);
+            $extraMinutes = $minutes - $baseMinutes;
+            $increments = (int) floor($extraMinutes / max(1, $unitMinutes));
 
             return round($baseAmount + ($increments * $incrementAmount), 2);
         }
 
-        // Tiered
-        $tiers = (array) ($setting->late_penalty_tiers ?? []);
         if (empty($tiers)) {
             return 0.0;
         }
@@ -181,7 +436,7 @@ class AttendanceStatusService
                 $highestTierPenalty = $amount;
             }
 
-            if ($lateMinutes >= $from && ($to === null || $lateMinutes <= $to)) {
+            if ($minutes >= $from && ($to === null || $minutes <= $to)) {
                 $matchedPenalty = $amount;
                 $matched = true;
                 break;
@@ -192,13 +447,11 @@ class AttendanceStatusService
             return $matchedPenalty;
         }
 
-        // If lateMinutes exceeds the maximum configured tier minute, cap at highest tier penalty
-        if ($maxTierMinute > 0 && $lateMinutes > $maxTierMinute && $highestTierPenalty > 0) {
+        if ($maxTierMinute > 0 && $minutes > $maxTierMinute && $highestTierPenalty > 0) {
             return $highestTierPenalty;
         }
 
-        // If status was late but lateMinutes <= 0 (e.g. no exact time provided), fallback to first non-zero tier
-        if ($lateMinutes <= 0 && $firstNonZeroPenalty > 0) {
+        if ($allowZeroFallback && $minutes <= 0 && $firstNonZeroPenalty > 0) {
             return $firstNonZeroPenalty;
         }
 
@@ -213,11 +466,37 @@ class AttendanceStatusService
         bool $syncAttendanceRecord = false,
         ?int $activeWorkingDays = null
     ): float {
+        $employee ??= $attendance->employee
+            ?? ($attendance->employee_id ? \App\Models\Employee::query()->with('allowances')->find($attendance->employee_id) : null);
         $ownerId = (int) ($attendance->user_id ?: ($employee?->user_id ?? 0));
         $setting ??= CompanySetting::query()->where('user_id', $ownerId)->first();
+        $setting = $this->effectivePenaltySetting($setting, $employee);
 
         if (! $setting) {
             return (float) ($attendance->late_penalty ?? 0);
+        }
+
+        if ($employee && (bool) ($employee->is_whitelisted ?? false)) {
+            if (
+                $syncAttendanceRecord
+                && $attendance->exists
+                && (
+                    $attendance->status === 'late'
+                    || $attendance->late_minutes !== null
+                    || (float) ($attendance->late_penalty ?? 0) > 0
+                    || (bool) ($attendance->is_half_day ?? false)
+                )
+            ) {
+                $attendance->updateQuietly([
+                    'status' => $attendance->status === 'late' ? 'present' : $attendance->status,
+                    'late_minutes' => null,
+                    'late_level' => null,
+                    'late_penalty' => 0.0,
+                    'is_half_day' => false,
+                ]);
+            }
+
+            return 0.0;
         }
 
         $lateMinutes = (int) ($attendance->late_minutes ?? 0);
@@ -281,10 +560,11 @@ class AttendanceStatusService
         }
 
         $existingPenalty = (float) ($attendance->late_penalty ?? 0);
+        $isLatePenaltyDisabledByOverride = $employee && (bool) ($employee->override_late_penalty ?? false) && ! (bool) $setting->late_penalty_enabled;
         $type = $setting->late_penalty_type ?? 'tiered';
         $hasConfiguredRules = $type === 'progressive' || ! empty($setting->late_penalty_tiers) || ((bool) ($setting->late_half_day_enabled ?? false) && $isHalfDay);
 
-        if (! (bool) $setting->late_penalty_enabled && ! ((bool) ($setting->late_half_day_enabled ?? false) && $isHalfDay)) {
+        if ($isLatePenaltyDisabledByOverride || (! (bool) $setting->late_penalty_enabled && ! ((bool) ($setting->late_half_day_enabled ?? false) && $isHalfDay))) {
             if ($syncAttendanceRecord && $attendance->exists && $existingPenalty > 0) {
                 $attendance->updateQuietly(['late_penalty' => 0.0]);
             }
@@ -330,14 +610,13 @@ class AttendanceStatusService
     /**
      * Synchronize tardiness / lateness for existing attendance records.
      *
-     * @return array{total: int, updated: int, late: int, on_time: int, half_day: int, leave_deducted: int}
+     * @return array{total: int, updated: int, late: int, on_time: int, half_day: int, leave_deducted: int, penalty_updated: int}
      */
     public function syncLateness(int $ownerId, ?string $startDate = null, ?string $endDate = null, ?int $employeeId = null): array
     {
-        $setting = CompanySetting::query()->withoutGlobalScopes()->where('user_id', $ownerId)->first();
+        $setting = CompanySetting::forAccount($ownerId)->first();
 
-        $query = EmployeeAttendance::query()->withoutGlobalScope('account_owner')
-            ->where('user_id', $ownerId)
+        $query = EmployeeAttendance::forAccount($ownerId)
             ->with(['employee.allowances', 'shift']);
 
         if (! empty($startDate) && ! empty($endDate)) {
@@ -356,6 +635,9 @@ class AttendanceStatusService
         }
 
         $records = $query->get();
+        $originalPenalties = $records->mapWithKeys(fn (EmployeeAttendance $attendance): array => [
+            $attendance->id => (float) ($attendance->late_penalty ?? 0),
+        ]);
 
         $result = [
             'total' => $records->count(),
@@ -368,6 +650,34 @@ class AttendanceStatusService
 
         foreach ($records as $attendance) {
             $employee = $attendance->employee;
+            if ($employee && (bool) ($employee->is_whitelisted ?? false)) {
+                $needsCleanup = $attendance->status === 'late'
+                    || $attendance->late_minutes !== null
+                    || $attendance->late_level !== null
+                    || (float) ($attendance->late_penalty ?? 0) > 0
+                    || (bool) ($attendance->is_half_day ?? false)
+                    || $attendance->early_leave_minutes !== null
+                    || (float) ($attendance->early_leave_penalty ?? 0) > 0;
+                if ($needsCleanup) {
+                    $attendance->updateQuietly([
+                        'status' => $attendance->status === 'late' ? 'present' : $attendance->status,
+                        'late_minutes' => null,
+                        'late_level' => null,
+                        'late_penalty' => 0.0,
+                        'is_half_day' => false,
+                        'early_leave_minutes' => null,
+                        'early_leave_penalty' => 0.0,
+                    ]);
+                    $result['updated']++;
+                }
+                if ($attendance->status === 'present' || $attendance->status === 'wfa') {
+                    $result['on_time']++;
+                }
+
+                continue;
+            }
+
+            $effectiveSetting = $this->effectivePenaltySetting($setting, $employee);
             $attendanceDate = Carbon::parse($attendance->attendance_date)->toDateString();
 
             // When check_in_at is missing
@@ -375,7 +685,7 @@ class AttendanceStatusService
                 if ($attendance->status === 'late') {
                     $lateMinutes = (int) ($attendance->late_minutes ?? 0);
                     $isHalfDay = (bool) ($attendance->is_half_day ?? false);
-                    $penalty = round($this->calculateLatePenalty($lateMinutes, $isHalfDay, $setting, $employee), 2);
+                    $penalty = round($this->calculateLatePenalty($lateMinutes, $isHalfDay, $effectiveSetting, $employee), 2);
 
                     if ((float) ($attendance->late_penalty ?? 0) != $penalty) {
                         $attendance->updateQuietly(['late_penalty' => $penalty]);
@@ -400,9 +710,18 @@ class AttendanceStatusService
                 'check_in_at' => $attendance->check_in_at,
             ], $ownerId);
 
-            $newShiftId = $attendance->shift_id ?: $shift?->id;
+            $newShiftId = $shift?->id ?: $attendance->shift_id;
 
             if (! $shift || (bool) $shift->is_day_off || empty($shift->start_time)) {
+                if (! $shift || (! $shift->is_day_off && ! $shift->is_wfa && empty($shift->start_time))) {
+                    $penalty = $attendance->status === 'late'
+                        ? round($this->calculateLatePenalty((int) ($attendance->late_minutes ?? 0), (bool) $attendance->is_half_day, $effectiveSetting, $employee), 2)
+                        : 0.0;
+                    if ((float) ($attendance->late_penalty ?? 0) !== $penalty) {
+                        $attendance->updateQuietly(['late_penalty' => $penalty]);
+                        $result['updated']++;
+                    }
+                }
                 // Shift has no start time or is day off
                 if ($attendance->status === 'late') {
                     $result['late']++;
@@ -415,7 +734,7 @@ class AttendanceStatusService
 
             $timezone = $attendance->timezone ?: ($employee?->timezone ?: config('app.timezone'));
             $shiftStart = Carbon::parse($attendanceDate.' '.$shift->start_time, $timezone);
-            $tolerance = (int) ($setting?->late_tolerance_minutes ?? $shift->late_tolerance_minutes ?? 15);
+            $tolerance = (int) ($effectiveSetting?->late_tolerance_minutes ?? $shift->late_tolerance_minutes ?? 15);
 
             $latestAllowed = $shiftStart->copy()->addMinutes($tolerance)->endOfMinute();
             $checkIn = $attendance->check_in_at instanceof \DateTimeInterface
@@ -425,9 +744,9 @@ class AttendanceStatusService
             if ($checkIn->gt($latestAllowed)) {
                 // LATE
                 $lateMinutes = (int) $shiftStart->diffInMinutes($checkIn);
-                $cutoff = (int) ($setting?->late_half_day_cutoff_minutes ?? 60);
-                $isHalfDay = (bool) ($setting?->late_half_day_enabled ?? false) && $lateMinutes >= $cutoff;
-                $penalty = round($this->calculateLatePenalty($lateMinutes, $isHalfDay, $setting, $employee), 2);
+                $cutoff = (int) ($effectiveSetting?->late_half_day_cutoff_minutes ?? 60);
+                $isHalfDay = (bool) ($effectiveSetting?->late_half_day_enabled ?? false) && $lateMinutes >= $cutoff;
+                $penalty = round($this->calculateLatePenalty($lateMinutes, $isHalfDay, $effectiveSetting, $employee), 2);
                 $lateLevel = $isHalfDay ? 'half_day' : $this->lateLevel($lateMinutes);
 
                 $hasChanges = $attendance->status !== 'late'
@@ -435,7 +754,7 @@ class AttendanceStatusService
                     || $attendance->late_level !== $lateLevel
                     || (float) ($attendance->late_penalty ?? 0) != $penalty
                     || (bool) ($attendance->is_half_day ?? false) !== $isHalfDay
-                    || (! empty($newShiftId) && empty($attendance->shift_id));
+                    || (! empty($newShiftId) && (int) $attendance->shift_id !== (int) $newShiftId);
 
                 if ($hasChanges) {
                     $update = [
@@ -445,14 +764,14 @@ class AttendanceStatusService
                         'late_penalty' => $penalty,
                         'is_half_day' => $isHalfDay,
                     ];
-                    if (! empty($newShiftId) && empty($attendance->shift_id)) {
+                    if (! empty($newShiftId) && (int) $attendance->shift_id !== (int) $newShiftId) {
                         $update['shift_id'] = $newShiftId;
                     }
                     $attendance->updateQuietly($update);
                     $result['updated']++;
                 }
 
-                if ($isHalfDay && (bool) ($setting?->late_half_day_deduct_leave ?? false)) {
+                if ($isHalfDay && (bool) ($effectiveSetting?->late_half_day_deduct_leave ?? false)) {
                     $deducted = $this->syncHalfDayLeaveDeduction($ownerId, (int) $attendance->employee_id, $attendanceDate, $lateMinutes);
                     if ($deducted) {
                         $result['leave_deducted']++;
@@ -470,7 +789,7 @@ class AttendanceStatusService
                     || $attendance->late_level !== null
                     || (float) ($attendance->late_penalty ?? 0) > 0
                     || (bool) ($attendance->is_half_day ?? false)
-                    || (! empty($newShiftId) && empty($attendance->shift_id));
+                    || (! empty($newShiftId) && (int) $attendance->shift_id !== (int) $newShiftId);
 
                 if ($hasChanges) {
                     $update = [
@@ -480,7 +799,7 @@ class AttendanceStatusService
                         'late_penalty' => 0.0,
                         'is_half_day' => false,
                     ];
-                    if (! empty($newShiftId) && empty($attendance->shift_id)) {
+                    if (! empty($newShiftId) && (int) $attendance->shift_id !== (int) $newShiftId) {
                         $update['shift_id'] = $newShiftId;
                     }
                     $attendance->updateQuietly($update);
@@ -489,7 +808,35 @@ class AttendanceStatusService
 
                 $result['on_time']++;
             }
+
+            $attendance->refresh();
+            if (! empty($attendance->check_out_at) && ! (bool) ($shift->is_wfa ?? false)) {
+                $earlyEval = $this->evaluateEarlyLeave([
+                    'employee_id' => $attendance->employee_id,
+                    'status' => $attendance->status,
+                    'check_out_at' => $attendance->check_out_at,
+                ], $shift, $effectiveSetting, $attendanceDate, $timezone);
+
+                if (
+                    $attendance->early_leave_minutes !== $earlyEval['early_leave_minutes']
+                    || (float) ($attendance->early_leave_penalty ?? 0) !== (float) $earlyEval['early_leave_penalty']
+                ) {
+                    $attendance->updateQuietly([
+                        'early_leave_minutes' => $earlyEval['early_leave_minutes'],
+                        'early_leave_penalty' => $earlyEval['early_leave_penalty'],
+                    ]);
+                    $result['updated']++;
+                }
+            }
+
+            if (! empty($attendance->check_out_at) && (bool) ($effectiveSetting?->auto_overtime_from_attendance ?? false)) {
+                app(AutoOvertimeService::class)->syncFromAttendance($attendance, $ownerId, $timezone);
+            }
         }
+
+        $result['penalty_updated'] = $records->filter(
+            fn (EmployeeAttendance $attendance): bool => (float) ($attendance->late_penalty ?? 0) !== $originalPenalties[$attendance->id],
+        )->count();
 
         return $result;
     }
@@ -507,16 +854,6 @@ class AttendanceStatusService
 
     public function resolveShift(array $data, int $ownerId, ?string $timezone = null): ?WorkShift
     {
-        if (! empty($data['shift_id'])) {
-            $shift = WorkShift::query()
-                ->where('user_id', $ownerId)
-                ->whereKey($data['shift_id'])
-                ->first();
-            if ($shift) {
-                return $shift;
-            }
-        }
-
         $schedule = null;
         if (! empty($data['employee_id']) && ! empty($data['attendance_date'])) {
             $schedule = EmployeeSchedule::query()
@@ -550,6 +887,7 @@ class AttendanceStatusService
                     ->where('user_id', $ownerId)
                     ->where('is_day_off', false)
                     ->where('start_time', $schedule->start_time)
+                    ->when(! empty($schedule->end_time), fn ($q) => $q->where('end_time', $schedule->end_time))
                     ->first();
                 if ($shiftByTime) {
                     return $shiftByTime;
@@ -581,6 +919,16 @@ class AttendanceStatusService
                     'code' => 'OFF',
                     'is_day_off' => true,
                 ]);
+            }
+        }
+
+        if (! empty($data['shift_id'])) {
+            $shift = WorkShift::query()
+                ->where('user_id', $ownerId)
+                ->whereKey($data['shift_id'])
+                ->first();
+            if ($shift) {
+                return $shift;
             }
         }
 
