@@ -55,5 +55,12 @@ return Application::configure(basePath: dirname(__DIR__))
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->reportable(function (\Throwable $e): void {
+            app(\App\Services\ErrorAuditLogService::class)->record(
+                $e,
+                app()->runningInConsole() ? null : request(),
+            );
+        });
+
         Integration::handles($exceptions);
     })->create();

@@ -312,6 +312,7 @@ Route::middleware(['auth', 'account.activated', 'account.not_suspended', 'admin.
     Route::middleware('module.access:leaves')->group(function () {
         Route::get('leaves', [LeaveController::class, 'index'])->name('leaves.index');
         Route::get('leaves/export', [LeaveController::class, 'export'])->name('leaves.export');
+        Route::get('leaves/{leave}/form-pdf', [LeaveController::class, 'downloadForm'])->name('leaves.form-pdf');
         Route::get('leave-approvals', [LeaveController::class, 'approvals'])->name('leave-approvals.index');
         Route::post('leave-approvals/bulk-approve', [LeaveController::class, 'bulkApprove'])->name('leave-approvals.bulk-approve');
         Route::post('leave-approvals/bulk-reject', [LeaveController::class, 'bulkReject'])->name('leave-approvals.bulk-reject');

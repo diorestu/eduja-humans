@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { CalendarDays, Check, Download, Eye, Filter, Paperclip, RotateCcw, X } from 'lucide-react';
+import { CalendarDays, Check, Download, Eye, Filter, Paperclip, Printer, RotateCcw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import ActionIconButton from '@/components/action-icon-button';
@@ -125,7 +125,40 @@ export default function LeaveApprovalPage() {
         name?: string | null;
         title?: string;
     } | null>(null);
+    const [withBackup, setWithBackup] = useState(false);
+    const [backupName, setBackupName] = useState('');
+    const [backupPosition, setBackupPosition] = useState('');
+    const [backupTasks, setBackupTasks] = useState('');
     const rejectForm = useForm({ rejection_reason: '' });
+
+    useEffect(() => {
+        if (!detailRow) {
+            setWithBackup(false);
+            setBackupName('');
+            setBackupPosition('');
+            setBackupTasks('');
+        }
+    }, [detailRow]);
+
+    const buildLeaveFormPdfUrl = (
+        leaveId: number,
+        mode: 'download' | 'stream',
+    ) => {
+        const params = new URLSearchParams({ mode });
+        if (withBackup) {
+            params.set('with_backup', '1');
+            if (backupName.trim()) {
+                params.set('backup_name', backupName.trim());
+            }
+            if (backupPosition.trim()) {
+                params.set('backup_position', backupPosition.trim());
+            }
+            if (backupTasks.trim()) {
+                params.set('backup_tasks', backupTasks.trim());
+            }
+        }
+        return `/hris/leaves/${leaveId}/form-pdf?${params.toString()}`;
+    };
 
     useEffect(() => {
         setFilterState({
@@ -844,6 +877,125 @@ export default function LeaveApprovalPage() {
                                     </p>
                                 </div>
                             )}
+
+                            <div className="space-y-3 rounded-lg border bg-muted/30 p-3.5">
+                                <p className="text-xs font-semibold text-foreground">
+                                    Formulir Permohonan Cuti (PDF / Cetak)
+                                </p>
+                                <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                                    <Checkbox
+                                        checked={withBackup}
+                                        onCheckedChange={(checked) =>
+                                            setWithBackup(checked === true)
+                                        }
+                                    />
+                                    <span>
+                                        Tambahkan kolom pemberian tugas sementara
+                                        (backup)
+                                    </span>
+                                </label>
+
+                                {withBackup && (
+                                    <div className="grid gap-2.5 pt-1">
+                                        <div className="grid gap-1">
+                                            <Label
+                                                htmlFor="leave_backup_name"
+                                                className="text-xs"
+                                            >
+                                                Nama Pengganti (opsional)
+                                            </Label>
+                                            <Input
+                                                id="leave_backup_name"
+                                                value={backupName}
+                                                onChange={(e) =>
+                                                    setBackupName(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                placeholder="Kosongkan jika ingin ditulis tangan"
+                                                className="h-8 text-xs"
+                                            />
+                                        </div>
+                                        <div className="grid gap-1">
+                                            <Label
+                                                htmlFor="leave_backup_position"
+                                                className="text-xs"
+                                            >
+                                                Jabatan Pengganti (opsional)
+                                            </Label>
+                                            <Input
+                                                id="leave_backup_position"
+                                                value={backupPosition}
+                                                onChange={(e) =>
+                                                    setBackupPosition(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                placeholder="Contoh: Supervisor Toko"
+                                                className="h-8 text-xs"
+                                            />
+                                        </div>
+                                        <div className="grid gap-1">
+                                            <Label
+                                                htmlFor="leave_backup_tasks"
+                                                className="text-xs"
+                                            >
+                                                Tugas Sementara (opsional)
+                                            </Label>
+                                            <textarea
+                                                id="leave_backup_tasks"
+                                                rows={2}
+                                                value={backupTasks}
+                                                onChange={(e) =>
+                                                    setBackupTasks(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                placeholder="Kosongkan jika ingin diisi manual saat dicetak"
+                                                className="flex w-full rounded-md border border-input bg-background px-3 py-1.5 text-xs shadow-xs focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        asChild
+                                        className="h-8 gap-1.5 text-xs"
+                                    >
+                                        <a
+                                            href={buildLeaveFormPdfUrl(
+                                                detailRow.id,
+                                                'download',
+                                            )}
+                                        >
+                                            <Download className="size-3.5" />
+                                            <span>Unduh Formulir PDF</span>
+                                        </a>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        asChild
+                                        className="h-8 gap-1.5 text-xs"
+                                    >
+                                        <a
+                                            href={buildLeaveFormPdfUrl(
+                                                detailRow.id,
+                                                'stream',
+                                            )}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                        >
+                                            <Printer className="size-3.5" />
+                                            <span>Cetak / Preview</span>
+                                        </a>
+                                    </Button>
+                                </div>
+                            </div>
                         </div>
                     )}
                 </DialogContent>

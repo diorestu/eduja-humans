@@ -10,6 +10,7 @@ use App\Models\Employee;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
 use App\Models\SubCompany;
+use App\Services\ErrorAuditLogService;
 use App\Services\PayrollAdjustmentService;
 use App\Services\PayrollGenerationService;
 use App\Services\PayrollReadinessService;
@@ -494,6 +495,19 @@ class PayrollController extends Controller
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {
+            app(ErrorAuditLogService::class)->record(
+                $e,
+                $request,
+                [
+                    'owner_id' => $ownerId,
+                    'period' => $period,
+                    'run_id' => $request->validated('run_id'),
+                    'batch_purpose' => $request->validated('batch_purpose') ?? 'regular',
+                ],
+                level: 'error',
+                source: 'payroll',
+            );
+
             Log::error('Payroll generate controller error', [
                 'owner_id' => $ownerId,
                 'user_id' => $request->user()?->id,
