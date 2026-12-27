@@ -19,7 +19,9 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -474,20 +476,41 @@ class PayrollController extends Controller
         $periodStart = $request->validated('period_start');
         $periodEnd = $request->validated('period_end');
 
-        $run = $payrolls->generateForPeriod(
-            $ownerId,
-            $period,
-            $request->user()?->id,
-            markAsDraft: true,
-            includeSubCompanyEmployees: $employeeScope === 'all',
-            excludedEmployeeIds: $excludedEmployeeIds,
-            serviceFeeTotal: $serviceFeeTotal,
-            customPeriodStart: $periodStart,
-            customPeriodEnd: $periodEnd,
-            selectedEmployeeIds: $request->validated('selected_employee_ids'),
-            batchPurpose: $request->validated('batch_purpose') ?? 'regular',
-            runId: $request->validated('run_id'),
-        );
+        try {
+            $run = $payrolls->generateForPeriod(
+                $ownerId,
+                $period,
+                $request->user()?->id,
+                markAsDraft: true,
+                includeSubCompanyEmployees: $employeeScope === 'all',
+                excludedEmployeeIds: $excludedEmployeeIds,
+                serviceFeeTotal: $serviceFeeTotal,
+                customPeriodStart: $periodStart,
+                customPeriodEnd: $periodEnd,
+                selectedEmployeeIds: $request->validated('selected_employee_ids'),
+                batchPurpose: $request->validated('batch_purpose') ?? 'regular',
+                runId: $request->validated('run_id'),
+            );
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Log::error('Payroll generate controller error', [
+                'owner_id' => $ownerId,
+                'user_id' => $request->user()?->id,
+                'period' => $period,
+                'run_id' => $request->validated('run_id'),
+                'batch_purpose' => $request->validated('batch_purpose') ?? 'regular',
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+
+            return to_route('hris.payrolls.index', [
+                'period' => $period,
+                'type' => 'regular',
+            ])->with('error', 'Terjadi kesalahan saat generate payroll. Detail error telah dicatat ke log sistem.');
+        }
 
         return to_route('hris.payrolls.index', ['period' => $period, 'type' => 'regular', 'run_id' => $run->id]);
     }

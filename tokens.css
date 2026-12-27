@@ -10,19 +10,19 @@
  */
 
 :root {
-    --landing-color-paper: oklch(0.985 0.006 195);
-    --landing-color-surface: oklch(0.997 0.003 195);
-    --landing-color-surface-soft: oklch(0.955 0.017 205);
-    --landing-color-surface-strong: oklch(0.925 0.027 195);
-    --landing-color-ink: oklch(0.22 0.025 205);
-    --landing-color-ink-soft: oklch(0.34 0.026 205);
-    --landing-color-muted: oklch(0.48 0.024 205);
-    --landing-color-rule: oklch(0.86 0.018 195);
-    --landing-color-accent: oklch(0.4 0.082 195);
-    --landing-color-accent-hover: oklch(0.34 0.076 195);
-    --landing-color-accent-soft: oklch(0.93 0.035 195);
-    --landing-color-accent-ink: oklch(0.985 0.006 195);
-    --landing-color-focus: oklch(0.47 0.1 225);
+    --landing-color-paper: #ffffff;
+    --landing-color-surface: #ffffff;
+    --landing-color-surface-soft: #f7f5fb;
+    --landing-color-surface-strong: #ede8f5;
+    --landing-color-ink: #1b1033;
+    --landing-color-ink-soft: #473e5c;
+    --landing-color-muted: #665c7b;
+    --landing-color-rule: #e4ddef;
+    --landing-color-accent: #3b126e;
+    --landing-color-accent-hover: #2a0b52;
+    --landing-color-accent-soft: #f2ecfa;
+    --landing-color-accent-ink: #ffffff;
+    --landing-color-focus: #5b21b6;
     --landing-color-success: oklch(0.45 0.1 160);
     --landing-color-warning: oklch(0.58 0.12 78);
     --landing-color-danger: oklch(0.54 0.19 27);
@@ -45,12 +45,12 @@
     --landing-text-2xl: 1.953125rem;
     --landing-text-display: clamp(2.5rem, 5vw, 4.75rem);
     --landing-text-display-small: clamp(2rem, 4vw, 3.5rem);
-    --landing-radius-control: 999px;
-    --landing-radius-card: 1rem;
-    --landing-radius-panel: 1.5rem;
+    --landing-radius-control: 0.5rem;
+    --landing-radius-card: 0.75rem;
+    --landing-radius-panel: 1rem;
     --landing-rule-width: 1px;
-    --landing-shadow-float: 0 18px 55px oklch(0.22 0.025 205 / 0.1);
-    --landing-shadow-panel: 0 30px 90px oklch(0.22 0.025 205 / 0.12);
+    --landing-shadow-float: 0 12px 32px rgba(27, 16, 51, 0.08);
+    --landing-shadow-panel: 0 24px 64px rgba(27, 16, 51, 0.12);
     --landing-duration-press: 100ms;
     --landing-duration-state: 180ms;
     --landing-duration-panel: 240ms;
@@ -59,23 +59,23 @@
     --landing-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
     --landing-z-sticky: 200;
 
-    --portal-color-paper: oklch(0.985 0.006 195);
+    --portal-color-paper: #ffffff;
     --portal-color-canvas: #ffffff;
-    --portal-color-surface: oklch(0.997 0.003 195);
-    --portal-color-surface-raised: oklch(0.955 0.014 195);
-    --portal-color-surface-glass: oklch(0.997 0.003 195 / 0.78);
-    --portal-color-surface-glass-strong: oklch(0.997 0.003 195 / 0.9);
-    --portal-color-surface-glass-border: oklch(0.997 0.003 195 / 0.64);
-    --portal-color-ink: oklch(0.22 0.025 205);
-    --portal-color-ink-soft: oklch(0.34 0.026 205);
-    --portal-color-muted: oklch(0.48 0.024 205);
-    --portal-color-rule: oklch(0.86 0.018 195);
-    --portal-color-accent: oklch(0.46 0.09 195);
-    --portal-color-accent-strong: #004d4d; /* exact sRGB match for theme-color & PWA manifest (oklch(0.37 0.083 195) is out of sRGB gamut) */
-    --portal-color-accent-soft: oklch(0.93 0.035 195);
-    --portal-color-accent-glow: oklch(0.91 0.04 195);
-    --portal-color-accent-ink: oklch(0.985 0.006 195);
-    --portal-color-focus: oklch(0.47 0.1 225);
+    --portal-color-surface: #ffffff;
+    --portal-color-surface-raised: #f7f5fb;
+    --portal-color-surface-glass: rgba(255, 255, 255, 0.82);
+    --portal-color-surface-glass-strong: rgba(255, 255, 255, 0.94);
+    --portal-color-surface-glass-border: rgba(228, 221, 239, 0.8);
+    --portal-color-ink: #1b1033;
+    --portal-color-ink-soft: #473e5c;
+    --portal-color-muted: #665c7b;
+    --portal-color-rule: #e4ddef;
+    --portal-color-accent: #4c1d95;
+    --portal-color-accent-strong: #3b126e; /* exact sRGB match for theme-color & PWA manifest */
+    --portal-color-accent-soft: #f2ecfa;
+    --portal-color-accent-glow: #e9dff7;
+    --portal-color-accent-ink: #ffffff;
+    --portal-color-focus: #5b21b6;
     --portal-color-danger: oklch(0.54 0.19 27);
     --portal-color-danger-ink: oklch(0.985 0.006 195);
     --portal-color-danger-soft: oklch(0.95 0.035 27);
@@ -83,8 +83,8 @@
     --portal-color-warning-soft: oklch(0.95 0.038 78);
     --portal-color-success: oklch(0.45 0.1 160);
     --portal-color-success-soft: oklch(0.94 0.035 160);
-    --portal-color-scrim: oklch(0.15 0.02 205 / 0.48);
-    --portal-color-material: oklch(0.997 0.003 195 / 0.82);
+    --portal-color-scrim: rgba(20, 10, 38, 0.48);
+    --portal-color-material: rgba(255, 255, 255, 0.86);
     --portal-font-display: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --portal-font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --portal-space-3xs: 0.125rem;
@@ -119,22 +119,22 @@
 }
 
 .dark {
-    --landing-color-paper: oklch(0.19 0.024 205);
-    --landing-color-surface: oklch(0.23 0.026 205);
-    --landing-color-surface-soft: oklch(0.27 0.027 205);
-    --landing-color-surface-strong: oklch(0.31 0.03 205);
-    --landing-color-ink: oklch(0.94 0.014 195);
-    --landing-color-ink-soft: oklch(0.79 0.02 195);
-    --landing-color-muted: oklch(0.66 0.02 195);
-    --landing-color-rule: oklch(0.36 0.027 205);
-    --landing-color-accent: oklch(0.73 0.1 185);
-    --landing-color-accent-hover: oklch(0.78 0.1 185);
-    --landing-color-accent-soft: oklch(0.3 0.055 190);
-    --landing-color-accent-ink: oklch(0.18 0.024 205);
-    --landing-color-focus: oklch(0.75 0.12 215);
+    --landing-color-paper: #120a21;
+    --landing-color-surface: #1b1033;
+    --landing-color-surface-soft: #241642;
+    --landing-color-surface-strong: #2f1d54;
+    --landing-color-ink: #f6f3fb;
+    --landing-color-ink-soft: #d5cce6;
+    --landing-color-muted: #a99ec2;
+    --landing-color-rule: #392761;
+    --landing-color-accent: #c4b5fd;
+    --landing-color-accent-hover: #ddd6fe;
+    --landing-color-accent-soft: #2d1b52;
+    --landing-color-accent-ink: #1b1033;
+    --landing-color-focus: #a78bfa;
     --landing-color-success: oklch(0.72 0.11 160);
     --landing-color-warning: oklch(0.76 0.12 78);
     --landing-color-danger: oklch(0.7 0.17 27);
-    --landing-shadow-float: 0 18px 55px oklch(0.08 0.02 205 / 0.22);
-    --landing-shadow-panel: 0 30px 90px oklch(0.08 0.02 205 / 0.3);
+    --landing-shadow-float: 0 18px 55px rgba(10, 5, 22, 0.35);
+    --landing-shadow-panel: 0 30px 90px rgba(10, 5, 22, 0.45);
 }
