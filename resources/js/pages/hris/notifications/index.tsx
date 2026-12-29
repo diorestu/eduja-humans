@@ -168,7 +168,7 @@ export default function NotificationIndex() {
                 <Card>
                     <CardHeader>
                         <CardTitle>Kirim Notifikasi Khusus</CardTitle>
-                        <CardDescription>Pesan masuk ke notifikasi HSS penerima. Push dikirim ke perangkat yang telah mengaktifkan notifikasi.</CardDescription>
+                        <CardDescription>Pesan masuk ke notifikasi ESS penerima. Push dikirim ke perangkat yang telah mengaktifkan notifikasi.</CardDescription>
                     </CardHeader>
                     <CardContent>
                         <form className="grid gap-4 md:grid-cols-2" onSubmit={(event) => {

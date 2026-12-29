@@ -5,7 +5,7 @@ export default function BusinessTrips(props: TripProps) {
     return (
         <PortalShell
             title="Perjalanan Dinas"
-            eyebrow="HSS"
+            eyebrow="ESS"
             active="activity"
             links={{
                 dashboard: '/portal',

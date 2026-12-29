@@ -51,7 +51,7 @@ class RemindIncompleteEmployeeProfiles extends Command
             NotificationAnnouncement::query()->create([
                 'user_id' => (int) $ownerId,
                 'title' => 'Reminder Kelengkapan Profil Karyawan',
-                'message' => $incomplete->count().' karyawan masih perlu melengkapi profil. Contoh: '.$names.'. Minta karyawan membuka menu Profil di HSS.',
+                'message' => $incomplete->count().' karyawan masih perlu melengkapi profil. Contoh: '.$names.'. Minta karyawan membuka menu Profil di ESS.',
                 'audience' => 'active_employees',
                 'channel' => 'portal',
                 'status' => 'published',

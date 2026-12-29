@@ -21,7 +21,7 @@ export const BASIC_FEATURES = [
     'Data Karyawan & Organisasi',
     'Kehadiran, Shift & Cuti',
     'Lembur & Notifikasi',
-    'Portal Karyawan (HSS)',
+    'Portal Karyawan (ESS)',
 ];
 
 export const CORE_LOCKED_FEATURES = [

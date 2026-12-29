@@ -46,7 +46,7 @@ class PortalOtpLoginController extends Controller
 
         if (! $employee instanceof Employee || ! $employee->is_active || $employee->employment_status === 'resigned' || ($employee->offboarded_at !== null && $employee->offboarded_at->lte(today()))) {
             throw ValidationException::withMessages([
-                'employee_code' => 'Akun HSS (Eduja Self-service) tidak aktif.',
+                'employee_code' => 'Akun ESS (Employee Self-Service) tidak aktif.',
             ]);
         }
 
@@ -70,13 +70,13 @@ class PortalOtpLoginController extends Controller
 
         if (! $user) {
             throw ValidationException::withMessages([
-                'phone' => 'Akun HSS (Eduja Self-service) belum dapat digunakan.',
+                'phone' => 'Akun ESS (Employee Self-Service) belum dapat digunakan.',
             ]);
         }
 
         if ($user->isSuspended()) {
             throw ValidationException::withMessages([
-                'employee_code' => 'Akun HSS (Eduja Self-service) tidak aktif.',
+                'employee_code' => 'Akun ESS (Employee Self-Service) tidak aktif.',
             ]);
         }
 

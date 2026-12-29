@@ -136,7 +136,7 @@ class ExitChecklistWorkflowService
     {
         $checklist = EmployeeChecklist::forAccount((int) $employee->user_id)->where('employee_id', $employee->id)->where('type', 'offboarding')->lockForUpdate()->first();
         if (! $checklist) {
-            throw ValidationException::withMessages(['offboarded_at' => 'Buat exit checklist terlebih dahulu. Karyawan harus mengisi form HSS dan HR memverifikasi sebelum offboarding.']);
+            throw ValidationException::withMessages(['offboarded_at' => 'Buat exit checklist terlebih dahulu. Karyawan harus mengisi form ESS dan HR memverifikasi sebelum offboarding.']);
         }
         $checklist = app(EmployeeChecklistService::class)->syncAutoChecks($checklist);
         if (! $checklist->employee_submitted_at || ! $checklist->hr_verified_at || $checklist->items->where('phase', 'before_offboarding')->isEmpty()) {

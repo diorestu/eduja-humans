@@ -21,7 +21,7 @@ class EmployeePortalInvitationMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Undangan Login HSS (Eduja Self-service)');
+        return new Envelope(subject: 'Undangan Login ESS (Employee Self-Service)');
     }
 
     public function content(): Content

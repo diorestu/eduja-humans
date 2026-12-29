@@ -409,9 +409,9 @@ export default function PortalPage() {
                     loadError instanceof Error
                         ? translatePortalError(
                               loadError.message,
-                              'Data HSS tidak bisa dimuat.',
+                              'Data ESS tidak bisa dimuat.',
                           )
-                        : 'Data HSS tidak bisa dimuat.',
+                        : 'Data ESS tidak bisa dimuat.',
                 );
                 setLoadFailed(true);
                 setIsLoading(false);
@@ -654,7 +654,7 @@ export default function PortalPage() {
 
     return (
         <>
-            <Head title="HSS (Eduja Self-service)">
+            <Head title="ESS (Employee Self-Service)">
                 <meta name="apple-mobile-web-app-capable" content="yes" />
                 <meta
                     name="apple-mobile-web-app-status-bar-style"
@@ -708,7 +708,7 @@ export default function PortalPage() {
                                     </span>
                                     <span className="block truncate text-xs font-normal text-[var(--portal-color-paper)]">
                                         {summary?.employee?.position?.name ??
-                                            'HSS (Eduja Self-service)'}
+                                            'ESS (Employee Self-Service)'}
                                     </span>
                                 </span>
                             </a>
@@ -745,7 +745,7 @@ export default function PortalPage() {
                                     type="button"
                                     onClick={() => setLogoutConfirmOpen(true)}
                                     className="portal-pressable portal-focus-ring inline-flex size-11 shrink-0 items-center justify-center text-white transition-opacity hover:opacity-75"
-                                    aria-label="Keluar dari HSS"
+                                    aria-label="Keluar dari ESS"
                                 >
                                     <LogOut className="size-5" />
                                 </button>
@@ -760,11 +760,11 @@ export default function PortalPage() {
                             <section className="rounded-[var(--portal-radius-surface)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] p-5">
                                 <RotateCcw className="size-6 text-[var(--portal-color-accent-strong)]" />
                                 <h1 className="portal-display mt-4 text-xl font-bold">
-                                    Data HSS belum termuat
+                                    Data ESS belum termuat
                                 </h1>
                                 <p className="mt-2 text-sm leading-6 text-[var(--portal-color-muted)]">
                                     Periksa koneksi Anda, lalu muat ulang data
-                                    HSS.
+                                    ESS.
                                 </p>
                                 <button
                                     type="button"
@@ -1303,10 +1303,10 @@ export default function PortalPage() {
                                 id="logout-dialog-title"
                                 className="portal-display mt-4 text-xl font-extrabold"
                             >
-                                Keluar dari HSS?
+                                Keluar dari ESS?
                             </h2>
                             <p className="mt-2 text-sm leading-6 text-[var(--portal-color-muted)]">
-                                Anda perlu masuk kembali untuk membuka data HSS
+                                Anda perlu masuk kembali untuk membuka data ESS
                                 (Eduja Self-service).
                             </p>
                             <div className="mt-6 grid grid-cols-2 gap-2">
@@ -1377,7 +1377,7 @@ function SummaryCard({
 
 function PortalHomeSkeleton() {
     return (
-        <div className="space-y-7" aria-label="Memuat HSS" aria-busy="true">
+        <div className="space-y-7" aria-label="Memuat ESS" aria-busy="true">
             <div className="h-72 animate-pulse rounded-[var(--portal-radius-surface)] bg-[var(--portal-color-surface-raised)]" />
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 {Array.from({ length: 3 }).map((_, index) => (

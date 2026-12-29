@@ -110,7 +110,7 @@ export default function Login({
                         <div className="text-center text-sm text-muted-foreground">
                             Login karyawan?{' '}
                             <TextLink href="/portal/login" tabIndex={6}>
-                                Buka HSS (Eduja Self-service)
+                                Buka ESS (Employee Self-Service)
                             </TextLink>
                         </div>
                     </>

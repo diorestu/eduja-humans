@@ -36,9 +36,9 @@ class AuthController extends Controller
         if ($user->role === 'user') {
             return response()->json([
                 'success' => false,
-                'message' => 'Akun HSS (Eduja Self-service) menggunakan login OTP email.',
+                'message' => 'Akun ESS (Employee Self-Service) menggunakan login OTP email.',
                 'errors' => [
-                    'email' => ['Gunakan login OTP email untuk akun HSS (Eduja Self-service).'],
+                    'email' => ['Gunakan login OTP email untuk akun ESS (Employee Self-Service).'],
                 ],
             ], 422);
         }
@@ -76,8 +76,8 @@ class AuthController extends Controller
             ->first();
 
         if (! $employee instanceof Employee || ! $employee->is_active || $employee->employment_status === 'resigned' || ($employee->offboarded_at !== null && $employee->offboarded_at->lte(today()))) {
-            return $this->validationError('Akun HSS (Eduja Self-service) tidak aktif.', [
-                'employee_code' => ['Akun HSS (Eduja Self-service) tidak aktif.'],
+            return $this->validationError('Akun ESS (Employee Self-Service) tidak aktif.', [
+                'employee_code' => ['Akun ESS (Employee Self-Service) tidak aktif.'],
             ]);
         }
 
@@ -92,14 +92,14 @@ class AuthController extends Controller
         $user = $portalAccounts->createOrSyncFromEmployee($employee);
 
         if (! $user) {
-            return $this->validationError('Akun HSS (Eduja Self-service) belum dapat digunakan.', [
-                'phone' => ['Akun HSS (Eduja Self-service) belum dapat digunakan.'],
+            return $this->validationError('Akun ESS (Employee Self-Service) belum dapat digunakan.', [
+                'phone' => ['Akun ESS (Employee Self-Service) belum dapat digunakan.'],
             ]);
         }
 
         if ($user->isSuspended()) {
-            return $this->validationError('Akun HSS (Eduja Self-service) tidak aktif.', [
-                'employee_code' => ['Akun HSS (Eduja Self-service) tidak aktif.'],
+            return $this->validationError('Akun ESS (Employee Self-Service) tidak aktif.', [
+                'employee_code' => ['Akun ESS (Employee Self-Service) tidak aktif.'],
             ]);
         }
 
@@ -124,7 +124,7 @@ class AuthController extends Controller
                 'full_name' => $employee->full_name,
                 'phone' => $employee->phone,
             ],
-        ], 'Login HSS berhasil.');
+        ], 'Login ESS berhasil.');
     }
 
     public function me(Request $request): JsonResponse

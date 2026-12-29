@@ -1890,19 +1890,19 @@ export default function EmployeesIndex() {
                 : '/portal/login';
 
         const text = [
-            `*Undangan Login HSS (Eduja Self-service)*`,
+            `*Undangan Login ESS (Employee Self-Service)*`,
             ``,
-            `Halo *${employee.full_name}*, akun HSS (Eduja Self-service) Anda telah aktif. Berikut adalah informasi untuk masuk ke aplikasi EDUJA:`,
+            `Halo *${employee.full_name}*, akun ESS (Employee Self-Service) Anda telah aktif. Berikut adalah informasi untuk masuk ke aplikasi EDUJA:`,
             ``,
-            `🌐 *Tautan HSS:* ${loginUrl}`,
+            `🌐 *Tautan ESS:* ${loginUrl}`,
             `🆔 *ID Karyawan:* ${employee.employee_code}`,
             `📱 *No. WhatsApp:* ${employee.phone || '-'}`,
             `📧 *Email:* ${employee.email || '-'}`,
             ``,
             `*Petunjuk Login:*`,
-            `1. Buka tautan HSS di atas pada browser handphone atau komputer Anda.`,
+            `1. Buka tautan ESS di atas pada browser handphone atau komputer Anda.`,
             `2. Masukkan ID Karyawan dan No. WhatsApp terdaftar Anda.`,
-            `3. Klik tombol *Masuk HSS* untuk mulai mengakses presensi kehadiran, perizinan cuti, dan slip gaji.`,
+            `3. Klik tombol *Masuk ESS* untuk mulai mengakses presensi kehadiran, perizinan cuti, dan slip gaji.`,
             ``,
             `Simpan pesan ini dengan baik. Terima kasih!`,
         ].join('\n');
@@ -4479,7 +4479,7 @@ export default function EmployeesIndex() {
                                 <div className="rounded-md border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
                                     <p className="font-medium">Offboarding Langsung</p>
                                     <p className="mt-0.5">
-                                        Karyawan akan langsung dinonaktifkan, akun HSS disuspend, dan dipindahkan ke daftar karyawan resign.
+                                        Karyawan akan langsung dinonaktifkan, akun ESS disuspend, dan dipindahkan ke daftar karyawan resign.
                                     </p>
                                 </div>
                             )}
@@ -4536,7 +4536,7 @@ export default function EmployeesIndex() {
                                     <span className="font-semibold text-foreground">
                                         {resetFaceEmployee.full_name} ({resetFaceEmployee.employee_code})
                                     </span>
-                                    ? Karyawan harus mendaftarkan ulang foto wajahnya melalui HSS (Eduja Self-service) sebelum dapat melakukan presensi dengan biometrik wajah.
+                                    ? Karyawan harus mendaftarkan ulang foto wajahnya melalui ESS (Employee Self-Service) sebelum dapat melakukan presensi dengan biometrik wajah.
                                 </DialogDescription>
                             </DialogHeader>
                             <DialogFooter className="mt-4 flex gap-2 sm:justify-end">

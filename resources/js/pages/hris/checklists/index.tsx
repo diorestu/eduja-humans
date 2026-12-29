@@ -236,7 +236,7 @@ export default function EmployeeChecklistsPage({
                         <Heading
                             variant="small"
                             title="Onboarding & Exit Clearance Checklist"
-                            description="Kelola daftar tugas karyawan baru (akun HSS, dokumen, aset, training) dan penyelesaian keluar karyawan (pengembalian aset, kasbon, tabungan)."
+                            description="Kelola daftar tugas karyawan baru (akun ESS, dokumen, aset, training) dan penyelesaian keluar karyawan (pengembalian aset, kasbon, tabungan)."
                         />
                     </div>
                     <Button onClick={() => setCreateOpen(true)}>
@@ -631,7 +631,7 @@ export default function EmployeeChecklistsPage({
                                     {statusLabels[liveSelected.status]}
                                 </p>
                                 <p>
-                                    Alur: penugasan HR → form HSS → verifikasi
+                                    Alur: penugasan HR → form ESS → verifikasi
                                     HR → offboarding.
                                 </p>
                                 {liveSelected.employee_submitted_at && (
@@ -732,7 +732,7 @@ export default function EmployeeChecklistsPage({
                                                         )
                                                     }
                                                 />
-                                                Diisi karyawan di HSS
+                                                Diisi karyawan di ESS
                                             </label>
                                             <label className="block space-y-1">
                                                 <span>Waktu penyelesaian</span>
@@ -979,7 +979,7 @@ export default function EmployeeChecklistsPage({
                                             )
                                         }
                                     />
-                                    Diisi karyawan di HSS
+                                    Diisi karyawan di ESS
                                 </label>
                             </div>
                         )}

@@ -20,7 +20,7 @@
                 </p>
             </div>
             <p style="margin:0 0 20px">
-                <a href="{{ url('/portal/payroll') }}" style="display:inline-block;border-radius:8px;background:#006069;color:#ffffff;padding:10px 18px;text-decoration:none;font-weight:600">Lihat Slip Gaji di HSS</a>
+                <a href="{{ url('/portal/payroll') }}" style="display:inline-block;border-radius:8px;background:#006069;color:#ffffff;padding:10px 18px;text-decoration:none;font-weight:600">Lihat Slip Gaji di ESS</a>
             </p>
             <p style="margin:0;font-size:13px;color:#527074">{{ $companyName }}</p>
         </div>

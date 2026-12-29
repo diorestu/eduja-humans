@@ -269,7 +269,7 @@ export default function AttendanceSettings({
                                             Aktifkan Fitur Catat Break (Mulai &amp; Selesai Istirahat)
                                         </span>
                                         <p className="text-xs text-muted-foreground">
-                                            Nonaktif secara default. Saat diaktifkan, karyawan yang sedang aktif bekerja dapat menekan tombol Mulai Istirahat dan Selesai Istirahat melalui HSS (Eduja Self-service)/aplikasi, dan riwayat jam serta durasi istirahat tercatat pada data kehadiran.
+                                            Nonaktif secara default. Saat diaktifkan, karyawan yang sedang aktif bekerja dapat menekan tombol Mulai Istirahat dan Selesai Istirahat melalui ESS (Employee Self-Service)/aplikasi, dan riwayat jam serta durasi istirahat tercatat pada data kehadiran.
                                         </p>
                                     </div>
                                 </label>
@@ -515,7 +515,7 @@ export default function AttendanceSettings({
                                             Aktifkan Fitur Backup Absensi (Kehadiran Rekan Kerja)
                                         </span>
                                         <p className="text-xs text-muted-foreground">
-                                            Saat diaktifkan, karyawan dapat melakukan absensi backup untuk rekan kerja yang berhalangan hadir dalam satu company / sub-company melalui menu backup kehadiran di HSS (Eduja Self-service).
+                                            Saat diaktifkan, karyawan dapat melakukan absensi backup untuk rekan kerja yang berhalangan hadir dalam satu company / sub-company melalui menu backup kehadiran di ESS (Employee Self-Service).
                                         </p>
                                     </div>
                                 </label>

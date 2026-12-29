@@ -475,7 +475,7 @@ export default function SettingsUsersPage({
                     {mode === 'create' ? 'Kata Sandi' : 'Password Baru'}
                     {mode === 'edit' || (mode === 'create' && form.data.employee_id) ? (
                         <span className="ml-1 text-xs text-muted-foreground">
-                            (opsional jika sudah memiliki akun HSS)
+                            (opsional jika sudah memiliki akun ESS)
                         </span>
                     ) : null}
                 </Label>
@@ -518,7 +518,7 @@ export default function SettingsUsersPage({
                     </span>{' '}
                     Staff sub-admin hanya dapat membuka dashboard admin melalui
                     perangkat Desktop/Laptop. Jika login via ponsel/browser
-                    mobile, staff otomatis dialihkan ke HSS (Eduja Self-service) untuk
+                    mobile, staff otomatis dialihkan ke ESS (Employee Self-Service) untuk
                     presensi dan kebutuhan mandiri.
                 </div>
             </div>
@@ -571,7 +571,7 @@ export default function SettingsUsersPage({
                                 2. Demi keamanan dan kerapian operasional, panel
                                 admin hanya dapat diakses melalui browser Desktop /
                                 Laptop. Saat staff sub-admin login via ponsel
-                                (mobile), mereka otomatis diarahkan ke HSS
+                                (mobile), mereka otomatis diarahkan ke ESS
                                 (Eduja Self-service).
                             </p>
                         </div>

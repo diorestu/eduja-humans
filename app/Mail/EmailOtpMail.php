@@ -21,7 +21,7 @@ class EmailOtpMail extends Mailable
     {
         return new Envelope(
             subject: $this->context === 'login'
-                ? 'Kode OTP Login HSS (Eduja Self-service)'
+                ? 'Kode OTP Login ESS (Employee Self-Service)'
                 : 'Kode OTP Aktivasi Akun Eduja',
         );
     }

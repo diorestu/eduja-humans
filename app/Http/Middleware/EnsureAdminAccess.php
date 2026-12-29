@@ -26,7 +26,7 @@ class EnsureAdminAccess
         // Sub-admin staff on mobile is redirected to portal (admin panel is desktop only)
         if ($user && $user->isSubAdmin() && DeviceDetector::isMobile($request)) {
             return redirect()->route('portal.index')
-                ->with('info', 'Halaman panel Admin hanya dapat diakses melalui Desktop. Anda dialihkan ke HSS (Eduja Self-service).');
+                ->with('info', 'Halaman panel Admin hanya dapat diakses melalui Desktop. Anda dialihkan ke ESS (Employee Self-Service).');
         }
 
         return $next($request);

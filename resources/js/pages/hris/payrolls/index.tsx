@@ -1911,7 +1911,7 @@ export default function PayrollPage() {
                                                         )
                                                     }
                                                     className="bg-emerald-600 whitespace-nowrap text-white shadow-sm hover:bg-emerald-700"
-                                                    title="Rilis payroll agar karyawan dapat mengakses payslip di HSS"
+                                                    title="Rilis payroll agar karyawan dapat mengakses payslip di ESS"
                                                 >
                                                     <Send className="size-4" />
                                                     Release Payroll
@@ -2012,7 +2012,7 @@ export default function PayrollPage() {
                                                         )
                                                     }
                                                     className="bg-emerald-600 whitespace-nowrap text-white shadow-sm hover:bg-emerald-700"
-                                                    title="Rilis THR agar karyawan dapat mengakses payslip di HSS"
+                                                    title="Rilis THR agar karyawan dapat mengakses payslip di ESS"
                                                 >
                                                     <Send className="size-4" />
                                                     Release THR

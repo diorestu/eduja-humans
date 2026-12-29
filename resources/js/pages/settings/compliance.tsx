@@ -222,7 +222,7 @@ export default function ComplianceSettingsPage({
                                             form.setData('policy_require_acknowledgement', checked === true)
                                         }
                                     />
-                                    <span>Wajibkan karyawan menyetujui versi terbaru di portal HSS</span>
+                                    <span>Wajibkan karyawan menyetujui versi terbaru di portal ESS</span>
                                 </label>
                             )}
                         </CardContent>

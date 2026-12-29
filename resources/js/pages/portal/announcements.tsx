@@ -63,7 +63,7 @@ export default function PortalAnnouncementsPage({ pageTitle }: Props) {
     return (
         <PortalShell
             title={pageTitle}
-            eyebrow="Info HSS"
+            eyebrow="Info ESS"
             description="Baca pengumuman dan informasi terbaru dari perusahaan."
             active="home"
             links={

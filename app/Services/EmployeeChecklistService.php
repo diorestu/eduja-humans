@@ -18,14 +18,14 @@ use Illuminate\Support\Facades\DB;
 class EmployeeChecklistService
 {
     public const AUTO_CHECK_OPTIONS = [
-        'portal_account_active' => 'Akun portal HSS aktif',
+        'portal_account_active' => 'Akun portal ESS aktif',
         'profile_completed' => 'Profil karyawan lengkap',
         'document_signed' => 'Dokumen karyawan sudah tersedia',
         'asset_handed_over' => 'Minimal 1 aset diserahterimakan',
         'assets_returned' => 'Semua aset perusahaan sudah dikembalikan',
         'kasbon_settled' => 'Tidak ada cicilan kasbon mendatang',
         'saving_disbursed' => 'Tabungan perusahaan sudah cair / saldo 0',
-        'portal_deactivated' => 'Akun portal HSS sudah dinonaktifkan',
+        'portal_deactivated' => 'Akun portal ESS sudah dinonaktifkan',
     ];
 
     public function __construct(
@@ -48,7 +48,7 @@ class EmployeeChecklistService
             ]);
 
             $items = [
-                ['title' => 'Aktivasi akun portal HSS', 'category' => 'IT & Akses', 'assigned_role' => 'HR/IT', 'auto_check_key' => 'portal_account_active', 'is_required' => true],
+                ['title' => 'Aktivasi akun portal ESS', 'category' => 'IT & Akses', 'assigned_role' => 'HR/IT', 'auto_check_key' => 'portal_account_active', 'is_required' => true],
                 ['title' => 'Lengkapi identitas, NPWP, BPJS & rekening bank', 'category' => 'Administrasi', 'assigned_role' => 'Karyawan/HR', 'auto_check_key' => 'profile_completed', 'is_required' => true],
                 ['title' => 'Upload & tanda tangan kontrak kerja', 'category' => 'Dokumen', 'assigned_role' => 'HR', 'auto_check_key' => 'document_signed', 'is_required' => true],
                 ['title' => 'Serah terima aset & perlengkapan kerja', 'category' => 'Aset', 'assigned_role' => 'GA/IT', 'auto_check_key' => 'asset_handed_over', 'is_required' => false],
@@ -76,7 +76,7 @@ class EmployeeChecklistService
                 ['title' => 'Pengembalian seluruh aset perusahaan', 'category' => 'Aset', 'assigned_role' => 'GA/IT', 'auto_check_key' => 'assets_returned', 'is_required' => true],
                 ['title' => 'Pelunasan sisa cicilan kasbon', 'category' => 'Finance', 'assigned_role' => 'Finance', 'auto_check_key' => 'kasbon_settled', 'is_required' => true],
                 ['title' => 'Pencairan tabungan perusahaan', 'category' => 'Finance', 'assigned_role' => 'Finance', 'auto_check_key' => 'saving_disbursed', 'is_required' => true],
-                ['title' => 'Penonaktifan akun portal HSS', 'category' => 'IT & Akses', 'assigned_role' => 'HR/IT', 'auto_check_key' => 'portal_deactivated', 'is_required' => true],
+                ['title' => 'Penonaktifan akun portal ESS', 'category' => 'IT & Akses', 'assigned_role' => 'HR/IT', 'auto_check_key' => 'portal_deactivated', 'is_required' => true],
                 ['title' => 'Serah terima pekerjaan & exit interview', 'category' => 'Handover', 'assigned_role' => 'Atasan/HR', 'auto_check_key' => null, 'is_required' => true],
             ];
 

@@ -71,7 +71,7 @@ export default function ExitChecklist({
     return (
         <PortalShell
             title="Exit Checklist"
-            eyebrow="HSS"
+            eyebrow="ESS"
             active="profile"
             links={links}
         >

@@ -60,7 +60,7 @@ export default function LeaveSettingsPage({
                             <CardHeader>
                                 <CardTitle>Kategori Cuti yang Tersedia</CardTitle>
                                 <CardDescription>
-                                    Pilih kategori cuti/izin yang dapat diajukan karyawan di Portal HSS. Minimal satu kategori harus aktif.
+                                    Pilih kategori cuti/izin yang dapat diajukan karyawan di Portal ESS. Minimal satu kategori harus aktif.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="space-y-4">

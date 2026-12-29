@@ -221,9 +221,9 @@ class UserPortalAccountService
         }
 
         $message = implode("\n", [
-            'Akun HSS (Eduja Self-service) Anda sudah dibuat.',
+            'Akun ESS (Employee Self-Service) Anda sudah dibuat.',
             'Masuk menggunakan ID karyawan dan nomor WhatsApp yang terdaftar pada data karyawan Anda.',
-            'Halaman login HSS: '.route('portal.login'),
+            'Halaman login ESS: '.route('portal.login'),
         ]);
 
         try {
