@@ -22,7 +22,12 @@ return new class extends Migration
             });
         }
 
-        if (Schema::hasColumn('employee_attendances', 'regular_attendance_key')) {
+        $driver = DB::getDriverName();
+
+        if ($driver === 'pgsql') {
+            DB::statement('DROP INDEX IF EXISTS emp_att_regular_unique');
+            DB::statement('CREATE UNIQUE INDEX IF NOT EXISTS emp_att_regular_unique ON employee_attendances (employee_id, attendance_date) WHERE is_backup = false AND deleted_at IS NULL');
+        } elseif (Schema::hasColumn('employee_attendances', 'regular_attendance_key')) {
             Schema::table('employee_attendances', function (Blueprint $table): void {
                 try {
                     $table->dropUnique('emp_att_regular_unique');
@@ -32,9 +37,7 @@ return new class extends Migration
                 $table->dropColumn('regular_attendance_key');
             });
 
-            Schema::table('employee_attendances', function (Blueprint $table): void {
-                $driver = DB::getDriverName();
-
+            Schema::table('employee_attendances', function (Blueprint $table) use ($driver): void {
                 if ($driver === 'sqlite') {
                     $table->string('regular_attendance_key')
                         ->virtualAs("CASE WHEN is_backup = 0 AND deleted_at IS NULL THEN employee_id || '_' || attendance_date ELSE NULL END")
@@ -59,7 +62,12 @@ return new class extends Migration
             return;
         }
 
-        if (Schema::hasColumn('employee_attendances', 'regular_attendance_key')) {
+        $driver = DB::getDriverName();
+
+        if ($driver === 'pgsql') {
+            DB::statement('DROP INDEX IF EXISTS emp_att_regular_unique');
+            DB::statement('CREATE UNIQUE INDEX IF NOT EXISTS emp_att_regular_unique ON employee_attendances (employee_id, attendance_date) WHERE is_backup = false');
+        } elseif (Schema::hasColumn('employee_attendances', 'regular_attendance_key')) {
             Schema::table('employee_attendances', function (Blueprint $table): void {
                 try {
                     $table->dropUnique('emp_att_regular_unique');
@@ -69,9 +77,7 @@ return new class extends Migration
                 $table->dropColumn('regular_attendance_key');
             });
 
-            Schema::table('employee_attendances', function (Blueprint $table): void {
-                $driver = DB::getDriverName();
-
+            Schema::table('employee_attendances', function (Blueprint $table) use ($driver): void {
                 if ($driver === 'sqlite') {
                     $table->string('regular_attendance_key')
                         ->virtualAs("CASE WHEN is_backup = 0 THEN employee_id || '_' || attendance_date ELSE NULL END")
