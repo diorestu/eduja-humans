@@ -1,28 +1,24 @@
-/* Hallmark · genre: modern-minimal · macrostructure: Workbench · tone: professional · theme: Quiet · anchor: Humi teal
- * Hallmark · H2 knobs: ratio=6/6, proof=product UI, divider=negative space · N5 knobs: width=content, backdrop=blur+saturate, anchor=top-centred
- * Hallmark · F4 knobs: numbering=01/02/03, layout=horizontal-flow, connector=line · F5 knobs: callouts=margin-labels, frame=plain, anchor=image-led
- * Hallmark · Ft5 knobs: sentence=38ch, wordmark=under-sentence, rule=hairline · enrichment: tier-A product UI composition
- * Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
- */
-/* Hallmark · macrostructure: Map / Diagram · genre: modern-minimal · tone: technical · theme: Quiet · anchor: Humi teal · enrichment: live map
- * Hallmark · nav: existing portal header · footer: none · check-in: full-screen map + unified bottom card · contrast: pass (46-50) · slop: pass (51-60) · mobile: pass (36, 59, 61-69)
+/* Hallmark · genre: modern-minimal · macrostructure: Showroom · tone: austere-executive · theme: Eduja-Apple (custom) · anchor: #5e17eb
+ * Hallmark · nav: N5 slim frosted · footer: Ft5 quiet editorial · enrichment: real product figure
  * Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
  */
 
 :root {
     --landing-color-paper: #ffffff;
     --landing-color-surface: #ffffff;
-    --landing-color-surface-soft: #f7f5fb;
-    --landing-color-surface-strong: #ede8f5;
-    --landing-color-ink: #1b1033;
-    --landing-color-ink-soft: #473e5c;
-    --landing-color-muted: #665c7b;
-    --landing-color-rule: #e4ddef;
-    --landing-color-accent: #3b126e;
-    --landing-color-accent-hover: #2a0b52;
-    --landing-color-accent-soft: #f2ecfa;
+    --landing-color-surface-soft: #f5f5f7;
+    --landing-color-surface-strong: #e8e8ed;
+    --landing-color-obsidian: #0b0b0e;
+    --landing-color-obsidian-soft: #16161c;
+    --landing-color-ink: #1d1d1f;
+    --landing-color-ink-soft: #515154;
+    --landing-color-muted: #6e6e73;
+    --landing-color-rule: #d2d2d7;
+    --landing-color-accent: #5e17eb;
+    --landing-color-accent-hover: #4b12bf;
+    --landing-color-accent-soft: #f3ecff;
     --landing-color-accent-ink: #ffffff;
-    --landing-color-focus: #5b21b6;
+    --landing-color-focus: #5e17eb;
     --landing-color-success: oklch(0.45 0.1 160);
     --landing-color-warning: oklch(0.58 0.12 78);
     --landing-color-danger: oklch(0.54 0.19 27);
@@ -45,12 +41,12 @@
     --landing-text-2xl: 1.953125rem;
     --landing-text-display: clamp(2.5rem, 5vw, 4.75rem);
     --landing-text-display-small: clamp(2rem, 4vw, 3.5rem);
-    --landing-radius-control: 0.5rem;
-    --landing-radius-card: 0.75rem;
-    --landing-radius-panel: 1rem;
+    --landing-radius-control: 980px;
+    --landing-radius-card: 1.25rem;
+    --landing-radius-panel: 1.75rem;
     --landing-rule-width: 1px;
-    --landing-shadow-float: 0 12px 32px rgba(27, 16, 51, 0.08);
-    --landing-shadow-panel: 0 24px 64px rgba(27, 16, 51, 0.12);
+    --landing-shadow-float: 0 10px 30px rgba(0, 0, 0, 0.06);
+    --landing-shadow-panel: 0 30px 80px rgba(0, 0, 0, 0.1);
     --landing-duration-press: 100ms;
     --landing-duration-state: 180ms;
     --landing-duration-panel: 240ms;
@@ -119,22 +115,24 @@
 }
 
 .dark {
-    --landing-color-paper: #120a21;
-    --landing-color-surface: #1b1033;
-    --landing-color-surface-soft: #241642;
-    --landing-color-surface-strong: #2f1d54;
-    --landing-color-ink: #f6f3fb;
-    --landing-color-ink-soft: #d5cce6;
-    --landing-color-muted: #a99ec2;
-    --landing-color-rule: #392761;
-    --landing-color-accent: #c4b5fd;
-    --landing-color-accent-hover: #ddd6fe;
-    --landing-color-accent-soft: #2d1b52;
-    --landing-color-accent-ink: #1b1033;
+    --landing-color-paper: #0b0b0e;
+    --landing-color-surface: #141418;
+    --landing-color-surface-soft: #1c1c22;
+    --landing-color-surface-strong: #26262e;
+    --landing-color-obsidian: #050507;
+    --landing-color-obsidian-soft: #121216;
+    --landing-color-ink: #f5f5f7;
+    --landing-color-ink-soft: #c7c7cc;
+    --landing-color-muted: #98989f;
+    --landing-color-rule: #2c2c34;
+    --landing-color-accent: #a78bfa;
+    --landing-color-accent-hover: #c4b5fd;
+    --landing-color-accent-soft: #24193d;
+    --landing-color-accent-ink: #0b0b0e;
     --landing-color-focus: #a78bfa;
     --landing-color-success: oklch(0.72 0.11 160);
     --landing-color-warning: oklch(0.76 0.12 78);
     --landing-color-danger: oklch(0.7 0.17 27);
-    --landing-shadow-float: 0 18px 55px rgba(10, 5, 22, 0.35);
-    --landing-shadow-panel: 0 30px 90px rgba(10, 5, 22, 0.45);
+    --landing-shadow-float: 0 18px 55px rgba(0, 0, 0, 0.4);
+    --landing-shadow-panel: 0 30px 90px rgba(0, 0, 0, 0.55);
 }
