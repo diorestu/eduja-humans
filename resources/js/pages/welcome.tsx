@@ -406,9 +406,9 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
                         <figure className="mx-auto mt-14 max-w-6xl sm:mt-20">
                             <div className="overflow-hidden rounded-[var(--landing-radius-panel)] border border-[var(--landing-color-rule)] bg-[var(--landing-color-surface)] shadow-[var(--landing-shadow-panel)]">
                                 <img
-                                    src="/humi-dashboard-preview.webp"
+                                    src="/eduja-dashboard-preview.webp?v=1"
                                     width={2000}
-                                    height={1250}
+                                    height={812}
                                     alt="Tampilan dashboard Eduja Corporate"
                                     className="w-full object-cover object-top"
                                 />
