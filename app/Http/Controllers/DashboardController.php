@@ -843,12 +843,26 @@ class DashboardController extends Controller
      *
      * @return array<int, array{value: string, label: string}>
      */
+    private function yearMonthSql(string $column): string
+    {
+        return match (\Illuminate\Support\Facades\DB::getDriverName()) {
+            'pgsql' => "TO_CHAR({$column}, 'YYYY-MM')",
+            'sqlite' => "SUBSTR({$column}, 1, 7)",
+            default => "SUBSTRING({$column}, 1, 7)",
+        };
+    }
+
     private function availablePeriods(int $ownerId): array
     {
+        $attendancePeriodExpr = $this->yearMonthSql('attendance_date');
+        $leavePeriodExpr = $this->yearMonthSql('start_date');
+        $overtimePeriodExpr = $this->yearMonthSql('work_date');
+        $reimbursePeriodExpr = $this->yearMonthSql('created_at');
+
         $attendancePeriods = EmployeeAttendance::query()
             ->where('user_id', $ownerId)
             ->whereNotNull('attendance_date')
-            ->selectRaw('DISTINCT SUBSTRING(attendance_date, 1, 7) as period')
+            ->selectRaw("DISTINCT {$attendancePeriodExpr} as period")
             ->pluck('period');
 
         $payrollPeriods = PayrollRun::query()
@@ -860,19 +874,19 @@ class DashboardController extends Controller
         $leavePeriods = LeaveRequest::query()
             ->where('user_id', $ownerId)
             ->whereNotNull('start_date')
-            ->selectRaw('DISTINCT SUBSTRING(start_date, 1, 7) as period')
+            ->selectRaw("DISTINCT {$leavePeriodExpr} as period")
             ->pluck('period');
 
         $overtimePeriods = OvertimeRequest::query()
             ->where('user_id', $ownerId)
             ->whereNotNull('work_date')
-            ->selectRaw('DISTINCT SUBSTRING(work_date, 1, 7) as period')
+            ->selectRaw("DISTINCT {$overtimePeriodExpr} as period")
             ->pluck('period');
 
         $reimbursePeriods = ReimbursementRequest::query()
             ->where('user_id', $ownerId)
             ->whereNotNull('created_at')
-            ->selectRaw('DISTINCT SUBSTRING(created_at, 1, 7) as period')
+            ->selectRaw("DISTINCT {$reimbursePeriodExpr} as period")
             ->pluck('period');
 
         $allPeriods = collect([now()->format('Y-m')])
@@ -1321,26 +1335,31 @@ class DashboardController extends Controller
 
         $trend = $months->map(function (Carbon $m) use ($ownerId, $activeHeadcount): array {
             $p = $m->format('Y-m');
+            $hirePeriodExpr = $this->yearMonthSql('hire_date');
+            $offboardedPeriodExpr = $this->yearMonthSql('offboarded_at');
+            $updatedPeriodExpr = $this->yearMonthSql('updated_at');
+            $effectivePeriodExpr = $this->yearMonthSql('effective_date');
+            $createdPeriodExpr = $this->yearMonthSql('created_at');
 
             $hires = Employee::query()
                 ->where('user_id', $ownerId)
-                ->whereRaw('SUBSTRING(hire_date, 1, 7) = ?', [$p])
+                ->whereRaw("{$hirePeriodExpr} = ?", [$p])
                 ->count();
 
             $exits = Employee::query()
                 ->where('user_id', $ownerId)
-                ->where(function ($q) use ($p) {
-                    $q->whereRaw('SUBSTRING(offboarded_at, 1, 7) = ?', [$p])
-                        ->orWhere(fn ($sq) => $sq->where('employment_status', 'resigned')->whereRaw('SUBSTRING(updated_at, 1, 7) = ?', [$p]));
+                ->where(function ($q) use ($p, $offboardedPeriodExpr, $updatedPeriodExpr) {
+                    $q->whereRaw("{$offboardedPeriodExpr} = ?", [$p])
+                        ->orWhere(fn ($sq) => $sq->where('employment_status', 'resigned')->whereRaw("{$updatedPeriodExpr} = ?", [$p]));
                 })
                 ->count();
 
             $mutations = EmployeeEmploymentHistory::query()
                 ->where('user_id', $ownerId)
                 ->whereIn('event_type', ['promotion', 'transfer', 'demotion', 'status_change', 'salary_change', 'position_change'])
-                ->where(function ($q) use ($p) {
-                    $q->whereRaw('SUBSTRING(effective_date, 1, 7) = ?', [$p])
-                        ->orWhereRaw('SUBSTRING(created_at, 1, 7) = ?', [$p]);
+                ->where(function ($q) use ($p, $effectivePeriodExpr, $createdPeriodExpr) {
+                    $q->whereRaw("{$effectivePeriodExpr} = ?", [$p])
+                        ->orWhereRaw("{$createdPeriodExpr} = ?", [$p]);
                 })
                 ->count();
 
@@ -1403,10 +1422,11 @@ class DashboardController extends Controller
                 })
                 ->get();
 
+            $createdPeriodExpr = $this->yearMonthSql('created_at');
             $allRequests = ReimbursementRequest::query()
                 ->where('user_id', $ownerId)
-                ->where(function ($q) use ($p) {
-                    $q->whereRaw('SUBSTRING(created_at, 1, 7) = ?', [$p]);
+                ->where(function ($q) use ($p, $createdPeriodExpr) {
+                    $q->whereRaw("{$createdPeriodExpr} = ?", [$p]);
                 })
                 ->get();
 
