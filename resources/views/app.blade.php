@@ -10,9 +10,9 @@
         <meta name="theme-color" content="#3b126e" media="(prefers-color-scheme: dark)">
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-        <meta name="apple-mobile-web-app-title" content="Eduja">
+        <meta name="apple-mobile-web-app-title" content="Eduja Corporate">
         <meta name="mobile-web-app-capable" content="yes">
-        <meta name="application-name" content="Eduja">
+        <meta name="application-name" content="Eduja Corporate - Your Corporate Management Partner">
         <link rel="manifest" href="/manifest.webmanifest">
 
         {{-- Inline script to detect system dark mode preference and apply it immediately --}}
@@ -57,9 +57,10 @@
             <meta name="msvalidate.01" content="{{ config('seo.bing_site_verification') }}">
         @endif
 
-        <link rel="icon" href="/icons/favicon-32x32.png" sizes="32x32" type="image/png">
-        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-        <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+        <link rel="icon" href="/favicon.ico?v=2" sizes="any">
+        <link rel="icon" href="/icons/favicon-32x32.png?v=2" sizes="32x32" type="image/png">
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2">
+        <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=2">
         <link rel="apple-touch-startup-image" href="/icons/apple-splash-640x1136.png" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2)">
         <link rel="apple-touch-startup-image" href="/icons/apple-splash-750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)">
         <link rel="apple-touch-startup-image" href="/icons/apple-splash-828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2)">

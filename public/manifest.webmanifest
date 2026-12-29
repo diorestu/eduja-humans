@@ -1,7 +1,7 @@
 {
-    "name": "Eduja - HR Information System",
-    "short_name": "Eduja",
-    "description": "HSS (Eduja Self-service) untuk karyawan: absensi, cuti, lembur, dan payroll dalam satu aplikasi.",
+    "name": "Eduja Corporate - Your Corporate Management Partner",
+    "short_name": "Eduja Corporate",
+    "description": "Eduja Corporate - Your Corporate Management Partner: absensi, cuti, lembur, dan payroll dalam satu aplikasi.",
     "start_url": "/portal",
     "scope": "/",
     "display": "standalone",

@@ -1,7 +1,7 @@
 import { Head, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-const DEFAULT_IMAGE = '/og-image.png';
+const DEFAULT_IMAGE = '/og-image.png?v=2';
 
 type ServerSeo = {
     title?: string;
@@ -90,7 +90,7 @@ export default function SeoHead({
             <meta
                 head-key="og:site_name"
                 property="og:site_name"
-                content="Eduja HRIS"
+                content="Eduja Corporate - Your Corporate Management Partner"
             />
             <meta head-key="og:type" property="og:type" content={type} />
             <meta head-key="og:title" property="og:title" content={title} />
@@ -104,7 +104,7 @@ export default function SeoHead({
             <meta
                 head-key="og:image:alt"
                 property="og:image:alt"
-                content="Eduja HRIS"
+                content="Eduja Corporate - Your Corporate Management Partner"
             />
             <meta head-key="og:locale" property="og:locale" content="id_ID" />
 
@@ -132,7 +132,7 @@ export default function SeoHead({
             <meta
                 head-key="twitter:image:alt"
                 name="twitter:image:alt"
-                content="Eduja HRIS"
+                content="Eduja Corporate - Your Corporate Management Partner"
             />
             {seo?.publishedTime ? (
                 <meta

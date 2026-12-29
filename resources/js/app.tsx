@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import '../css/app.css';
 import { initializeTheme } from '@/hooks/use-appearance';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Eduja - Easy HR Management';
+const appName = import.meta.env.VITE_APP_NAME || 'Eduja Corporate - Your Corporate Management Partner';
 const formatTitle = (title?: string) =>
     title
         ? title.includes('Eduja')

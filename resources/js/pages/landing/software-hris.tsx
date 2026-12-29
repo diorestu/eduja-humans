@@ -389,7 +389,7 @@ export default function SoftwareHrisLandingPage({
                 description="Eduja adalah software HRIS Indonesia terbaik berbasis cloud untuk otomatisasi database karyawan, absensi selfie GPS, kalkulasi payroll & PPh 21, cuti, lembur, dan ESS portal. Coba gratis 30 hari!"
                 keywords="software hris indonesia, aplikasi hris terbaik, sistem hris cloud, software payroll indonesia, aplikasi absensi online gps, aplikasi manajemen karyawan, employee self service indonesia, software hris umkm enterprise, software absensi pwa"
                 canonicalPath="/software-hris"
-                image="/og-image.png"
+                image="/og-image.png?v=2"
                 structuredData={structuredData}
             />
 

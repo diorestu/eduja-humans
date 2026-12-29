@@ -62,11 +62,11 @@ const PRICE_PRO = 9900;
 
 const WHATSAPP_CONTACT_URL =
     'https://wa.me/6285710999144?text=Halo%20Eduja%2C%20saya%20ingin%20konsultasi%20tentang%20HRIS.';
-const SEO_TITLE = 'Eduja HRIS: Software HRIS Corporate Indonesia';
+const SEO_TITLE = 'Eduja Corporate - Your Corporate Management Partner';
 const SEO_DESCRIPTION =
-    'Eduja adalah platform HRIS Indonesia untuk mengelola data karyawan, absensi, shift, cuti, approval berjenjang, dan payroll dalam satu sistem terpadu.';
+    'Eduja Corporate - Your Corporate Management Partner. Platform HRIS Indonesia untuk mengelola data karyawan, absensi, shift, cuti, approval berjenjang, dan payroll dalam satu sistem terpadu.';
 const SEO_KEYWORDS =
-    'software HRIS Indonesia, aplikasi HRIS, HR management system, aplikasi absensi karyawan, software payroll Indonesia, manajemen karyawan, aplikasi cuti karyawan, portal karyawan';
+    'Eduja Corporate, Your Corporate Management Partner, software HRIS Indonesia, aplikasi HRIS, HR management system, aplikasi absensi karyawan, software payroll Indonesia, manajemen karyawan, aplikasi cuti karyawan, portal karyawan';
 
 const idr = new Intl.NumberFormat('id-ID', {
     style: 'currency',
