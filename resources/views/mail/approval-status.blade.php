@@ -8,7 +8,7 @@
 <body style="margin:0;background:#f4f7f7;font-family:Arial,sans-serif;color:#16383b">
     <div style="max-width:560px;margin:0 auto;padding:32px 16px">
         <div style="border:1px solid #d8e3e3;border-radius:16px;background:#ffffff;padding:32px">
-            <p style="margin:0 0 8px;font-size:14px;color:#527074">{{ $companyName ?: 'Humi HRIS' }}</p>
+            <p style="margin:0 0 8px;font-size:14px;color:#527074">{{ $companyName ?: 'Eduja HRIS' }}</p>
             <h2 style="margin:0 0 16px;font-size:22px;color:#0f172a">{{ $statusLabel }}</h2>
             <p style="margin:0 0 12px;line-height:1.6">Halo {{ $employeeName }},</p>
             <p style="margin:0 0 16px;line-height:1.6">Berikut pembaruan pengajuan Anda:</p>
@@ -33,7 +33,7 @@
             <p style="margin:0 0 20px">
                 <a href="{{ url('/portal') }}" style="display:inline-block;border-radius:8px;background:#006069;color:#ffffff;padding:10px 18px;text-decoration:none;font-weight:600">Lihat pengajuan di HSS</a>
             </p>
-            <p style="margin:0;font-size:13px;color:#527074">{{ $companyName ?: 'Humi HRIS' }}</p>
+            <p style="margin:0;font-size:13px;color:#527074">{{ $companyName ?: 'Eduja HRIS' }}</p>
         </div>
     </div>
 </body>

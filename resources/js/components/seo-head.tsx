@@ -90,7 +90,7 @@ export default function SeoHead({
             <meta
                 head-key="og:site_name"
                 property="og:site_name"
-                content="Humi HRIS"
+                content="Eduja HRIS"
             />
             <meta head-key="og:type" property="og:type" content={type} />
             <meta head-key="og:title" property="og:title" content={title} />
@@ -104,7 +104,7 @@ export default function SeoHead({
             <meta
                 head-key="og:image:alt"
                 property="og:image:alt"
-                content="Humi HRIS"
+                content="Eduja HRIS"
             />
             <meta head-key="og:locale" property="og:locale" content="id_ID" />
 
@@ -132,7 +132,7 @@ export default function SeoHead({
             <meta
                 head-key="twitter:image:alt"
                 name="twitter:image:alt"
-                content="Humi HRIS"
+                content="Eduja HRIS"
             />
             {seo?.publishedTime ? (
                 <meta

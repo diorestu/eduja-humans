@@ -518,7 +518,7 @@ export default function SettingsUsersPage({
                     </span>{' '}
                     Staff sub-admin hanya dapat membuka dashboard admin melalui
                     perangkat Desktop/Laptop. Jika login via ponsel/browser
-                    mobile, staff otomatis dialihkan ke HSS (Humi Self-service) untuk
+                    mobile, staff otomatis dialihkan ke HSS (Eduja Self-service) untuk
                     presensi dan kebutuhan mandiri.
                 </div>
             </div>
@@ -572,7 +572,7 @@ export default function SettingsUsersPage({
                                 admin hanya dapat diakses melalui browser Desktop /
                                 Laptop. Saat staff sub-admin login via ponsel
                                 (mobile), mereka otomatis diarahkan ke HSS
-                                (Humi Self-service).
+                                (Eduja Self-service).
                             </p>
                         </div>
                     </div>

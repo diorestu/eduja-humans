@@ -91,15 +91,15 @@ export default function PortalLogin() {
 
     return (
         <>
-            <Head title="HSS (Humi Self-service)">
+            <Head title="HSS (Eduja Self-service)">
                 <meta name="theme-color" content="#3b126e" />
                 <meta name="apple-mobile-web-app-capable" content="yes" />
                 <meta
                     name="apple-mobile-web-app-status-bar-style"
                     content="default"
                 />
-                <meta name="apple-mobile-web-app-title" content="Humi" />
-                <meta name="application-name" content="Humi" />
+                <meta name="apple-mobile-web-app-title" content="Eduja" />
+                <meta name="application-name" content="Eduja" />
                 <link rel="manifest" href="/manifest.webmanifest" />
                 <link
                     rel="apple-touch-icon"
@@ -107,8 +107,8 @@ export default function PortalLogin() {
                 />
             </Head>
             <SeoHead
-                title="HSS (Humi Self-service)"
-                description="Masuk ke HSS (Humi Self-service) menggunakan ID karyawan dan nomor WhatsApp terdaftar."
+                title="HSS (Eduja Self-service)"
+                description="Masuk ke HSS (Eduja Self-service) menggunakan ID karyawan dan nomor WhatsApp terdaftar."
                 canonicalPath="/portal/login"
                 noIndex
             />
@@ -117,7 +117,7 @@ export default function PortalLogin() {
                 <div className="portal-auth__shell">
                     <section
                         className="portal-auth__intro"
-                        aria-label="Identitas HSS (Humi Self-service)"
+                        aria-label="Identitas HSS (Eduja Self-service)"
                     >
                         <Link
                             href="/portal/login"
@@ -130,7 +130,7 @@ export default function PortalLogin() {
                                 height={32}
                                 className="portal-auth__logo"
                             />
-                            <span className="portal-auth__brand-name">Humi</span>
+                            <span className="portal-auth__brand-name">Eduja</span>
                             <span
                                 className="portal-auth__brand-sep"
                                 aria-hidden="true"
@@ -138,7 +138,7 @@ export default function PortalLogin() {
                                 /
                             </span>
                             <span className="portal-auth__context">
-                                HSS (Humi Self-service)
+                                HSS (Eduja Self-service)
                             </span>
                         </Link>
 
@@ -166,7 +166,7 @@ export default function PortalLogin() {
                                 height={32}
                                 className="portal-auth__logo"
                             />
-                            <span className="portal-auth__brand-name">Humi</span>
+                            <span className="portal-auth__brand-name">Eduja</span>
                             <span
                                 className="portal-auth__brand-sep"
                                 aria-hidden="true"
@@ -174,7 +174,7 @@ export default function PortalLogin() {
                                 /
                             </span>
                             <span className="portal-auth__context">
-                                HSS (Humi Self-service)
+                                HSS (Eduja Self-service)
                             </span>
                         </Link>
 
@@ -338,7 +338,7 @@ export default function PortalLogin() {
                 </div>
 
                 <footer className="portal-auth__footer">
-                    <span>Humi HRIS</span>
+                    <span>Eduja HRIS</span>
                     <span>{new Date().getFullYear()}</span>
                 </footer>
             </main>

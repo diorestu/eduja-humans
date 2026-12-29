@@ -111,7 +111,7 @@ return [
     */
 
     'superadmin' => [
-        'name' => env('SUPERADMIN_NAME', 'Humi Super Admin'),
+        'name' => env('SUPERADMIN_NAME', 'Eduja Super Admin'),
         'email' => env('SUPERADMIN_EMAIL', 'superadmin@humi.local'),
         'password' => env('SUPERADMIN_PASSWORD', 'ChangeMe123!'),
         'phone' => env('SUPERADMIN_PHONE', '628111111111'),

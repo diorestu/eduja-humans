@@ -165,14 +165,14 @@ class WhatsAppNotificationService
         $endDate = $subscription->current_period_end?->locale('id')->translatedFormat('d F Y');
 
         $message = implode("\n", [
-            '⏰ *Reminder Renewal Plan Humi*',
+            '⏰ *Reminder Renewal Plan Eduja*',
             '',
             'Halo '.$user->name.',',
             'Plan *'.$planLabel.'* untuk '.($user->company_name ?: 'akun Anda').' akan berakhir pada *'.$endDate.'*.',
             '',
             'Mohon lakukan renewal sebelum tanggal tersebut agar akses HRIS tetap aktif.',
             '',
-            'Buka menu Billing di dashboard Humi untuk membuat invoice renewal.',
+            'Buka menu Billing di dashboard Eduja untuk membuat invoice renewal.',
         ]);
 
         if ($user->phone && WhatsAppPhone::isValid($user->phone)) {

@@ -3,15 +3,15 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Undangan Login HSS (Humi Self-service)</title>
+    <title>Undangan Login HSS (Eduja Self-service)</title>
 </head>
 <body style="margin:0;background:#f4f7f7;font-family:Arial,sans-serif;color:#16383b">
     <div style="max-width:560px;margin:0 auto;padding:32px 16px">
         <div style="border:1px solid #d8e3e3;border-radius:16px;background:#ffffff;padding:32px">
-            <p style="margin:0 0 8px;font-size:14px;color:#527074">Humi - Easy HR Management</p>
-            <h1 style="margin:0 0 16px;font-size:24px">Undangan Login HSS (Humi Self-service)</h1>
+            <p style="margin:0 0 8px;font-size:14px;color:#527074">Eduja - Easy HR Management</p>
+            <h1 style="margin:0 0 16px;font-size:24px">Undangan Login HSS (Eduja Self-service)</h1>
             <p style="margin:0 0 20px;line-height:1.6">
-                Halo {{ $employeeName }}, akun HSS (Humi Self-service) Anda telah dibuat. Gunakan data berikut untuk masuk ke aplikasi.
+                Halo {{ $employeeName }}, akun HSS (Eduja Self-service) Anda telah dibuat. Gunakan data berikut untuk masuk ke aplikasi.
             </p>
 
             <div style="border-radius:12px;background:#f1f7f7;padding:18px;margin-bottom:20px">

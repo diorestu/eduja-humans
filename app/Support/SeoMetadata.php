@@ -21,7 +21,7 @@ class SeoMetadata
                     $seo['robots'] = 'noindex, follow';
                 } elseif (($page = (int) $request->query('page', 1)) > 1) {
                     $seo['canonicalUrl'] .= '?page='.$page;
-                    $seo['title'] = 'Lowongan Kerja & Karier - Halaman '.$page.' | Humi HRIS';
+                    $seo['title'] = 'Lowongan Kerja & Karier - Halaman '.$page.' | Eduja HRIS';
                 }
             }
 
@@ -52,14 +52,14 @@ class SeoMetadata
                 'description' => $metadata['description'],
                 'url' => $url,
                 'inLanguage' => 'id-ID',
-                'isPartOf' => ['@type' => 'WebSite', '@id' => $base.'/#website', 'name' => 'Humi HRIS', 'url' => $base],
+                'isPartOf' => ['@type' => 'WebSite', '@id' => $base.'/#website', 'name' => 'Eduja HRIS', 'url' => $base],
             ]],
         ];
 
         if ($path === '/') {
             $seo['structuredData'][] = [
                 '@context' => 'https://schema.org', '@type' => 'Organization',
-                '@id' => $base.'/#organization', 'name' => 'Humi', 'url' => $base,
+                '@id' => $base.'/#organization', 'name' => 'Eduja', 'url' => $base,
                 'logo' => $base.'/logo.png',
             ];
         } else {
@@ -78,7 +78,7 @@ class SeoMetadata
     public static function article(array $article): array
     {
         $seo = self::page('/berita/'.$article['slug'], [
-            'title' => $article['title'].' | Humi',
+            'title' => $article['title'].' | Eduja',
             'description' => $article['description'],
             'keywords' => $article['keywords'],
         ]);
@@ -90,8 +90,8 @@ class SeoMetadata
             'headline' => $article['title'], 'description' => $article['description'],
             'datePublished' => $article['published_at'], 'dateModified' => $article['updated_at'],
             'mainEntityOfPage' => $seo['canonicalUrl'], 'image' => [$seo['imageUrl']], 'inLanguage' => 'id-ID',
-            'author' => ['@type' => 'Organization', 'name' => 'Humi', 'url' => rtrim(config('app.url'), '/')],
-            'publisher' => ['@type' => 'Organization', 'name' => 'Humi', 'logo' => ['@type' => 'ImageObject', 'url' => rtrim(config('app.url'), '/').'/logo.png']],
+            'author' => ['@type' => 'Organization', 'name' => 'Eduja', 'url' => rtrim(config('app.url'), '/')],
+            'publisher' => ['@type' => 'Organization', 'name' => 'Eduja', 'logo' => ['@type' => 'ImageObject', 'url' => rtrim(config('app.url'), '/').'/logo.png']],
         ];
         $seo['structuredData'][1]['itemListElement'][1] = ['@type' => 'ListItem', 'position' => 2, 'name' => 'Panduan HRIS', 'item' => rtrim(config('app.url'), '/').'/berita'];
         $seo['structuredData'][1]['itemListElement'][] = ['@type' => 'ListItem', 'position' => 3, 'name' => $article['title'], 'item' => $seo['canonicalUrl']];
@@ -111,7 +111,7 @@ class SeoMetadata
     public static function vacancy(JobVacancy $vacancy): array
     {
         return self::page('/careers/'.$vacancy->slug, [
-            'title' => $vacancy->title.' | Lowongan Kerja Humi HRIS',
+            'title' => $vacancy->title.' | Lowongan Kerja Eduja HRIS',
             'description' => Str::limit(Str::squish(html_entity_decode(strip_tags($vacancy->description ?? ''), ENT_QUOTES, 'UTF-8')), 160),
             'keywords' => implode(', ', array_filter([$vacancy->title, $vacancy->location, 'lowongan kerja'])),
         ]);

@@ -140,9 +140,9 @@ export default function CareersIndexPage() {
     return (
         <>
             <SeoHead
-                title="Karier Humi HRIS - Lowongan Tim HR dan Operasional"
-                description="Lihat lowongan aktif Humi dan kirim lamaran untuk bergabung dengan tim yang membangun sistem HRIS, rekrutmen, dan operasional modern."
-                keywords="karier Humi, lowongan HRIS, lowongan HR tech, lowongan operasional HR, rekrutmen Humi"
+                title="Karier Eduja HRIS - Lowongan Tim HR dan Operasional"
+                description="Lihat lowongan aktif Eduja dan kirim lamaran untuk bergabung dengan tim yang membangun sistem HRIS, rekrutmen, dan operasional modern."
+                keywords="karier Eduja, lowongan HRIS, lowongan HR tech, lowongan operasional HR, rekrutmen Eduja"
                 canonicalPath="/careers"
                 noIndex={hasActiveFilters}
             />

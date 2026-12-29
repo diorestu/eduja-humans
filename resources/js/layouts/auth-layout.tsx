@@ -11,10 +11,10 @@ export default function AuthLayout({
     title: string;
     description: string;
 }) {
-    const metaTitle = `${title} | Humi HRIS`;
+    const metaTitle = `${title} | Eduja HRIS`;
     const metaDescription =
         description ||
-        'Masuk ke Humi HRIS untuk mengelola absensi, cuti, payroll, dan data karyawan.';
+        'Masuk ke Eduja HRIS untuk mengelola absensi, cuti, payroll, dan data karyawan.';
 
     return (
         <>

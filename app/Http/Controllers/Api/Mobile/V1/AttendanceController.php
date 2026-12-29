@@ -298,7 +298,7 @@ class AttendanceController extends Controller
             try {
                 $attendance = EmployeeAttendance::query()->create($payload);
             } catch (\Illuminate\Database\QueryException $e) {
-                if ($e->getCode() === '23000' || ($e->errorInfo[1] ?? null) === 1062) {
+                if (in_array((string) $e->getCode(), ['23000', '23505'], true) || ($e->errorInfo[1] ?? null) === 1062) {
                     return $this->error('Absensi untuk tanggal ini sudah ada.', 422);
                 }
                 throw $e;

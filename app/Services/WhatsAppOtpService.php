@@ -101,7 +101,7 @@ class WhatsAppOtpService
     {
         $title = $context === 'login'
             ? 'Kode OTP login HSS Anda: '.$otp
-            : 'Kode OTP aktivasi akun Humi - Easy HR Management Anda: '.$otp;
+            : 'Kode OTP aktivasi akun Eduja - Easy HR Management Anda: '.$otp;
 
         return implode("\n", [
             $title,

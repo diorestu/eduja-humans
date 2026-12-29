@@ -24,12 +24,12 @@ import SeoHead from '@/components/seo-head';
 import { dashboard, register } from '@/routes';
 
 const WHATSAPP_CONTACT_URL =
-    'https://wa.me/6285710999144?text=Halo%20Humi%2C%20saya%20ingin%20konsultasi%20tentang%20HRIS.';
+    'https://wa.me/6285710999144?text=Halo%20Eduja%2C%20saya%20ingin%20konsultasi%20tentang%20HRIS.';
 const EMAIL = 'hello@zeniconsulting.com';
 const PHONE = '+62 857-1099-9144';
-const SEO_TITLE = 'Kontak Humi HRIS - Konsultasi Software HRIS Indonesia';
+const SEO_TITLE = 'Kontak Eduja HRIS - Konsultasi Software HRIS Indonesia';
 const SEO_DESCRIPTION =
-    'Hubungi tim Humi untuk konsultasi software HRIS, absensi, payroll, portal karyawan, rekrutmen, dan implementasi sistem HR perusahaan.';
+    'Hubungi tim Eduja untuk konsultasi software HRIS, absensi, payroll, portal karyawan, rekrutmen, dan implementasi sistem HR perusahaan.';
 
 const contactOptions = [
     {
@@ -77,7 +77,7 @@ export default function Contact() {
     const structuredData = {
         '@context': 'https://schema.org',
         '@type': 'ContactPage',
-        name: 'Kontak Humi HRIS',
+        name: 'Kontak Eduja HRIS',
         description: SEO_DESCRIPTION,
         contactPoint: {
             '@type': 'ContactPoint',
@@ -110,7 +110,7 @@ export default function Contact() {
                                         className="size-2 rounded-full bg-[var(--landing-color-accent)]"
                                         aria-hidden="true"
                                     />
-                                    Kontak Humi
+                                    Kontak Eduja
                                 </span>
                                 <h1
                                     className={`mt-4 max-w-2xl ${frontHeroTitleClass}`}
@@ -293,7 +293,7 @@ export default function Contact() {
                     href={WHATSAPP_CONTACT_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Hubungi Humi via WhatsApp"
+                    aria-label="Hubungi Eduja via WhatsApp"
                     className="fixed right-4 bottom-4 z-[var(--landing-z-sticky)] inline-flex size-12 items-center justify-center rounded-full border border-[var(--landing-color-rule)] bg-[var(--landing-color-surface)] shadow-[var(--landing-shadow-float)] transition-transform duration-[var(--landing-duration-press)] ease-[var(--landing-ease-out)] hover:-translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-color-focus)] active:translate-y-0 motion-reduce:transform-none motion-reduce:transition-none sm:right-6 sm:bottom-6 sm:size-14"
                 >
                     <img

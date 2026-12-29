@@ -655,7 +655,7 @@ export default function PortalProfilePage({ pageTitle }: Props) {
                         <span className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/15 text-lg font-extrabold text-[var(--portal-color-paper)]">
                             <span>
                                 {initials(
-                                    portal?.employee?.full_name ?? 'Humi Karyawan',
+                                    portal?.employee?.full_name ?? 'Eduja Karyawan',
                                 )}
                             </span>
                             {effectiveAvatarUrl ? (

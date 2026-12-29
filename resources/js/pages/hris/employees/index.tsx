@@ -1890,9 +1890,9 @@ export default function EmployeesIndex() {
                 : '/portal/login';
 
         const text = [
-            `*Undangan Login HSS (Humi Self-service)*`,
+            `*Undangan Login HSS (Eduja Self-service)*`,
             ``,
-            `Halo *${employee.full_name}*, akun HSS (Humi Self-service) Anda telah aktif. Berikut adalah informasi untuk masuk ke aplikasi HUMI:`,
+            `Halo *${employee.full_name}*, akun HSS (Eduja Self-service) Anda telah aktif. Berikut adalah informasi untuk masuk ke aplikasi EDUJA:`,
             ``,
             `🌐 *Tautan HSS:* ${loginUrl}`,
             `🆔 *ID Karyawan:* ${employee.employee_code}`,
@@ -4536,7 +4536,7 @@ export default function EmployeesIndex() {
                                     <span className="font-semibold text-foreground">
                                         {resetFaceEmployee.full_name} ({resetFaceEmployee.employee_code})
                                     </span>
-                                    ? Karyawan harus mendaftarkan ulang foto wajahnya melalui HSS (Humi Self-service) sebelum dapat melakukan presensi dengan biometrik wajah.
+                                    ? Karyawan harus mendaftarkan ulang foto wajahnya melalui HSS (Eduja Self-service) sebelum dapat melakukan presensi dengan biometrik wajah.
                                 </DialogDescription>
                             </DialogHeader>
                             <DialogFooter className="mt-4 flex gap-2 sm:justify-end">

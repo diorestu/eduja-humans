@@ -1,5 +1,5 @@
 // Hallmark · audience: karyawan · use: melihat status kerja dan melakukan absensi · tone: utilitarian
-// Hallmark · genre: modern-minimal · macrostructure: Operational Workbench · theme: Starline-adapted · anchor: Humi teal
+// Hallmark · genre: modern-minimal · macrostructure: Operational Workbench · theme: Starline-adapted · anchor: Eduja teal
 // Hallmark · pre-emit critique: P4 H5 E4 S5 R4 V4 · contrast: pass (46–50) · responsive: pass (36, 59, 61–69)
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
@@ -654,13 +654,13 @@ export default function PortalPage() {
 
     return (
         <>
-            <Head title="HSS (Humi Self-service)">
+            <Head title="HSS (Eduja Self-service)">
                 <meta name="apple-mobile-web-app-capable" content="yes" />
                 <meta
                     name="apple-mobile-web-app-status-bar-style"
                     content="black-translucent"
                 />
-                <meta name="apple-mobile-web-app-title" content="Humi" />
+                <meta name="apple-mobile-web-app-title" content="Eduja" />
                 <link rel="manifest" href="/manifest.webmanifest" />
                 <link
                     rel="apple-touch-icon"
@@ -708,7 +708,7 @@ export default function PortalPage() {
                                     </span>
                                     <span className="block truncate text-xs font-normal text-[var(--portal-color-paper)]">
                                         {summary?.employee?.position?.name ??
-                                            'HSS (Humi Self-service)'}
+                                            'HSS (Eduja Self-service)'}
                                     </span>
                                 </span>
                             </a>
@@ -1307,7 +1307,7 @@ export default function PortalPage() {
                             </h2>
                             <p className="mt-2 text-sm leading-6 text-[var(--portal-color-muted)]">
                                 Anda perlu masuk kembali untuk membuka data HSS
-                                (Humi Self-service).
+                                (Eduja Self-service).
                             </p>
                             <div className="mt-6 grid grid-cols-2 gap-2">
                                 <button

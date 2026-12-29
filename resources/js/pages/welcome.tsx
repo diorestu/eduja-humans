@@ -61,10 +61,10 @@ const PRICE_STANDARD = 7900;
 const PRICE_PRO = 9900;
 
 const WHATSAPP_CONTACT_URL =
-    'https://wa.me/6285710999144?text=Halo%20Humi%2C%20saya%20ingin%20konsultasi%20tentang%20HRIS.';
-const SEO_TITLE = 'Humi HRIS: Software HRIS Corporate Indonesia';
+    'https://wa.me/6285710999144?text=Halo%20Eduja%2C%20saya%20ingin%20konsultasi%20tentang%20HRIS.';
+const SEO_TITLE = 'Eduja HRIS: Software HRIS Corporate Indonesia';
 const SEO_DESCRIPTION =
-    'Humi adalah platform HRIS Indonesia untuk mengelola data karyawan, absensi, shift, cuti, approval berjenjang, dan payroll dalam satu sistem terpadu.';
+    'Eduja adalah platform HRIS Indonesia untuk mengelola data karyawan, absensi, shift, cuti, approval berjenjang, dan payroll dalam satu sistem terpadu.';
 const SEO_KEYWORDS =
     'software HRIS Indonesia, aplikasi HRIS, HR management system, aplikasi absensi karyawan, software payroll Indonesia, manajemen karyawan, aplikasi cuti karyawan, portal karyawan';
 
@@ -248,19 +248,19 @@ const proFeatures = [
 const faqs: FaqItemData[] = [
     {
         question: 'Apa saja yang bisa dicoba pada Free Trial 14 hari?',
-        answer: 'Selama 14 hari, tim Anda dapat menguji alur utama Humi mulai dari data karyawan, struktur organisasi, lokasi absensi, jadwal shift, pengajuan cuti, lembur, hingga portal karyawan mandiri.',
+        answer: 'Selama 14 hari, tim Anda dapat menguji alur utama Eduja mulai dari data karyawan, struktur organisasi, lokasi absensi, jadwal shift, pengajuan cuti, lembur, hingga portal karyawan mandiri.',
     },
     {
         question: 'Apa perbedaan utama paket Standard (Rp 7.900) dan Pro (Rp 9.900)?',
         answer: 'Paket Standard mencakup seluruh operasional HR inti, absensi, shift, cuti, lembur, dan portal karyawan. Paket Pro menambahkan modul Penggajian (Payroll), BPJS & PPh 21, Kasbon, Reimbursement, Rekrutmen, Performance, Asset Management, dan dukungan prioritas.',
     },
     {
-        question: 'Apakah data karyawan lama bisa diimpor ke dalam Humi?',
+        question: 'Apakah data karyawan lama bisa diimpor ke dalam Eduja?',
         answer: 'Bisa. Anda dapat mengimpor data karyawan dari berkas Excel, lalu meninjau dan memvalidasinya sebelum mulai digunakan untuk operasional harian.',
     },
     {
         question: 'Apakah mendukung absensi di lebih dari satu lokasi kantor atau cabang?',
-        answer: 'Ya. Humi mendukung multi-lokasi untuk kantor cabang maupun site sub-company, termasuk pengaturan radius per lokasi serta kebijakan WFA sesuai jadwal karyawan.',
+        answer: 'Ya. Eduja mendukung multi-lokasi untuk kantor cabang maupun site sub-company, termasuk pengaturan radius per lokasi serta kebijakan WFA sesuai jadwal karyawan.',
     },
     {
         question: 'Bagaimana mekanisme pembayaran setelah masa trial selesai?',
@@ -277,7 +277,7 @@ function ProductWorkbench() {
         <div className="min-w-0">
             <div
                 role="tablist"
-                aria-label="Modul utama Humi"
+                aria-label="Modul utama Eduja"
                 className="flex flex-wrap gap-x-6 gap-y-2 border-b border-[var(--landing-color-rule)]"
             >
                 {productAreas.map((area) => {
@@ -415,7 +415,7 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
         {
             '@context': 'https://schema.org',
             '@type': 'SoftwareApplication',
-            name: 'Humi HRIS',
+            name: 'Eduja HRIS',
             applicationCategory: 'BusinessApplication',
             operatingSystem: 'Web, Android, iOS',
             inLanguage: 'id-ID',
@@ -522,7 +522,7 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
                             <div className="min-w-0">
                                 <div className="overflow-hidden rounded-[var(--landing-radius-panel)] border border-[#2d1a52] bg-[#1b1033] p-3 shadow-[var(--landing-shadow-panel)] sm:p-4">
                                     <div className="mb-3 flex items-center justify-between px-1.5 text-xs font-medium text-white/75">
-                                        <span>Humi HRIS Workspace</span>
+                                        <span>Eduja HRIS Workspace</span>
                                         <span className="text-[#c4b5fd]">
                                             Preview Dashboard
                                         </span>
@@ -532,7 +532,7 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
                                             src="/humi-dashboard-preview.webp"
                                             width={2000}
                                             height={1250}
-                                            alt="Tampilan dashboard manajemen SDM Humi HRIS"
+                                            alt="Tampilan dashboard manajemen SDM Eduja HRIS"
                                             className="aspect-[16/10] w-full object-cover object-top"
                                         />
                                     </div>
@@ -634,7 +634,7 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
                                 <p className="mt-4 max-w-md text-base leading-7 text-[var(--landing-color-ink-soft)]">
                                     Setiap industri memiliki pola kerja dan
                                     pengawasan kehadiran yang berbeda. Pelajari
-                                    penerapan Humi sesuai sektor perusahaan
+                                    penerapan Eduja sesuai sektor perusahaan
                                     Anda.
                                 </p>
                             </header>
@@ -859,7 +859,7 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
                                     rel="noopener noreferrer"
                                     className="mt-5 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--landing-color-accent)] underline decoration-[var(--landing-color-accent)]/35 underline-offset-4 transition-colors hover:decoration-[var(--landing-color-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-color-focus)]"
                                 >
-                                    Diskusikan bersama tim Humi
+                                    Diskusikan bersama tim Eduja
                                 </a>
                             </header>
 
@@ -913,7 +913,7 @@ export default function Welcome({ canRegister = true }: WelcomeProps) {
                     href={WHATSAPP_CONTACT_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Hubungi Humi via WhatsApp"
+                    aria-label="Hubungi Eduja via WhatsApp"
                     className="fixed right-4 bottom-4 z-[var(--landing-z-sticky)] inline-flex size-12 items-center justify-center rounded-full border border-[var(--landing-color-rule)] bg-[var(--landing-color-surface)] shadow-[var(--landing-shadow-float)] transition-colors hover:border-[var(--landing-color-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-color-focus)] sm:right-6 sm:bottom-6 sm:size-14"
                 >
                     <img

@@ -111,16 +111,16 @@ const industries: Record<
         seoTitle:
             'HRIS Outsourcing Indonesia - Absensi, Payroll, dan Billing Klien',
         seoDescription:
-            'Humi HRIS membantu perusahaan outsourcing mengelola sub-company, manpower request, lokasi absensi, payroll, client billing, dan portal karyawan.',
+            'Eduja HRIS membantu perusahaan outsourcing mengelola sub-company, manpower request, lokasi absensi, payroll, client billing, dan portal karyawan.',
         headline:
             'HRIS untuk perusahaan outsourcing yang harus mengontrol banyak klien dan tenaga kerja lapangan.',
         supporting:
-            'Humi menyatukan data karyawan, sub-company, lokasi absensi, manpower request, payroll, dan invoice klien agar operasional outsourcing tidak tercecer di Excel dan chat.',
+            'Eduja menyatukan data karyawan, sub-company, lokasi absensi, manpower request, payroll, dan invoice klien agar operasional outsourcing tidak tercecer di Excel dan chat.',
         primaryPain:
             'Masalah utama outsourcing biasanya bukan hanya payroll, tetapi sinkronisasi karyawan, lokasi kerja, kebutuhan manpower, approval supervisor, dan tagihan ke klien.',
         ctaText: 'Demo HRIS Outsourcing',
         whatsappText:
-            'Halo Humi, saya ingin demo HRIS untuk perusahaan outsourcing.',
+            'Halo Eduja, saya ingin demo HRIS untuk perusahaan outsourcing.',
         accent: '#0d4d52',
         dark: '#082f32',
         challenges: [
@@ -181,15 +181,15 @@ const industries: Record<
         seoTitle:
             'HRIS Retail dan F&B - Shift, Absensi, Lembur, Payroll Outlet',
         seoDescription:
-            'Humi HRIS membantu bisnis retail dan F&B mengatur shift cabang, absensi karyawan outlet, cuti, lembur, kasbon, payroll, dan portal karyawan.',
+            'Eduja HRIS membantu bisnis retail dan F&B mengatur shift cabang, absensi karyawan outlet, cuti, lembur, kasbon, payroll, dan portal karyawan.',
         headline:
             'HRIS sederhana untuk bisnis retail dan F&B yang punya banyak shift, outlet, dan tim operasional.',
         supporting:
-            'Humi membantu owner dan HR melihat jadwal, kehadiran, cuti, lembur, kasbon, dan payroll tanpa menunggu rekap manual dari tiap outlet.',
+            'Eduja membantu owner dan HR melihat jadwal, kehadiran, cuti, lembur, kasbon, dan payroll tanpa menunggu rekap manual dari tiap outlet.',
         primaryPain:
             'Bisnis outlet sering rugi waktu karena jadwal berubah cepat, absensi dikirim manual, lembur tidak rapi, dan payroll harus dicek ulang setiap bulan.',
         ctaText: 'Demo untuk Retail & F&B',
-        whatsappText: 'Halo Humi, saya ingin demo HRIS untuk retail atau F&B.',
+        whatsappText: 'Halo Eduja, saya ingin demo HRIS untuk retail atau F&B.',
         accent: '#1f6f4a',
         dark: '#123f2c',
         challenges: [
@@ -249,16 +249,16 @@ const industries: Record<
             'Pantau roster, absensi, lembur, performance, payroll, dan dokumen karyawan produksi dalam satu sistem.',
         seoTitle: 'HRIS Manufaktur Shift - Roster, Absensi, Lembur, Payroll',
         seoDescription:
-            'Humi HRIS membantu perusahaan manufaktur mengatur roster shift, absensi produksi, lembur, cuti, payroll, performance KPI, dan dokumen karyawan.',
+            'Eduja HRIS membantu perusahaan manufaktur mengatur roster shift, absensi produksi, lembur, cuti, payroll, performance KPI, dan dokumen karyawan.',
         headline:
             'HRIS untuk pabrik dan tim produksi yang membutuhkan kontrol shift, lembur, dan payroll lebih rapi.',
         supporting:
-            'Humi membantu HR dan supervisor produksi mengatur roster, memvalidasi absensi, mengelola lembur, menghitung payroll, dan membaca KPI karyawan dari data operasional.',
+            'Eduja membantu HR dan supervisor produksi mengatur roster, memvalidasi absensi, mengelola lembur, menghitung payroll, dan membaca KPI karyawan dari data operasional.',
         primaryPain:
             'Di manufaktur, kesalahan kecil pada jadwal, absensi, atau lembur bisa langsung memengaruhi payroll dan biaya produksi.',
         ctaText: 'Demo HRIS Manufaktur',
         whatsappText:
-            'Halo Humi, saya ingin demo HRIS untuk manufaktur dengan sistem shift.',
+            'Halo Eduja, saya ingin demo HRIS untuk manufaktur dengan sistem shift.',
         accent: '#315b87',
         dark: '#1c3550',
         challenges: [
@@ -334,7 +334,7 @@ export default function IndustryLanding({
     const structuredData = {
         '@context': 'https://schema.org',
         '@type': 'SoftwareApplication',
-        name: `Humi ${industry.title}`,
+        name: `Eduja ${industry.title}`,
         applicationCategory: 'BusinessApplication',
         operatingSystem: 'Web',
         url: `${siteUrl}${industry.path}`,
@@ -743,12 +743,12 @@ export default function IndustryLanding({
                             >
                                 <Building2 className="mx-auto h-8 w-8 text-white/80" />
                                 <h2 className="mx-auto mt-5 max-w-3xl text-3xl font-bold tracking-tight md:text-4xl">
-                                    Siap uji Humi untuk operasional{' '}
+                                    Siap uji Eduja untuk operasional{' '}
                                     {industry.title.toLowerCase()}?
                                 </h2>
                                 <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-white/72">
                                     Kirim jumlah karyawan, jumlah lokasi, dan
-                                    masalah HR paling mendesak. Tim Humi akan
+                                    masalah HR paling mendesak. Tim Eduja akan
                                     arahkan demo sesuai alur perusahaan Anda.
                                 </p>
                                 <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">

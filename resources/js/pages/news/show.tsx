@@ -93,12 +93,12 @@ export default function NewsShow() {
             mainEntityOfPage: articleUrl,
             author: {
                 '@type': 'Organization',
-                name: 'Humi',
+                name: 'Eduja',
                 url: siteUrl,
             },
             publisher: {
                 '@type': 'Organization',
-                name: 'Humi',
+                name: 'Eduja',
                 url: siteUrl,
                 logo: {
                     '@type': 'ImageObject',
@@ -147,7 +147,7 @@ export default function NewsShow() {
     return (
         <>
             <SeoHead
-                title={`${article.title} - Humi`}
+                title={`${article.title} - Eduja`}
                 description={article.description}
                 keywords={article.keywords}
                 canonicalPath={`/berita/${article.slug}`}
@@ -288,7 +288,7 @@ export default function NewsShow() {
                                             Butuh HRIS untuk operasional nyata?
                                         </h2>
                                         <p className="mt-3 text-sm leading-6 text-white/78">
-                                            Tim Humi bisa bantu memetakan modul
+                                            Tim Eduja bisa bantu memetakan modul
                                             absensi, payroll, approval, dan
                                             portal karyawan berdasarkan proses
                                             perusahaan Anda.

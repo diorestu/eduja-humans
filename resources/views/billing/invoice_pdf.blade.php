@@ -61,7 +61,7 @@
 <table class="header">
     <tr>
         <td>
-            <img class="brand-logo" src="{{ $brandLogoPath }}" alt="Humi">
+            <img class="brand-logo" src="{{ $brandLogoPath }}" alt="Eduja">
             <p class="brand-description muted">Manajemen SDM &amp; penggajian</p>
         </td>
         <td class="right">
@@ -112,7 +112,7 @@
     <tbody>
         <tr>
             <td>
-                <p class="service-name">Humi HRIS · {{ $planName }}</p>
+                <p class="service-name">Eduja HRIS · {{ $planName }}</p>
                 <p class="small muted">Langganan 1 bulan</p>
             </td>
             <td class="money">{{ number_format($invoice->employee_count, 0, ',', '.') }}</td>
@@ -142,18 +142,18 @@
     <div class="notes">
         <p class="note-title">{{ $paid ? 'Terima kasih atas pembayaran Anda.' : 'Informasi pembayaran' }}</p>
         @if($paid)
-            <p>Pembayaran untuk invoice {{ $invoice->invoice_number }} telah tercatat lunas. Simpan receipt ini sebagai bukti pembayaran langganan Humi.</p>
+            <p>Pembayaran untuk invoice {{ $invoice->invoice_number }} telah tercatat lunas. Simpan receipt ini sebagai bukti pembayaran langganan Eduja.</p>
         @elseif(in_array($invoice->status, ['expired', 'cancelled', 'canceled', 'failed'], true))
             <p>Periksa status tagihan melalui menu Billing sebelum melakukan pembayaran. Tagihan ini berstatus {{ strtolower($statusLabel) }}.</p>
         @else
-            <p>Buka menu Billing pada akun Humi Anda, lalu pilih Bayar pada tagihan ini. Gunakan metode dan instruksi pembayaran yang tersedia di halaman tersebut.</p>
+            <p>Buka menu Billing pada akun Eduja Anda, lalu pilih Bayar pada tagihan ini. Gunakan metode dan instruksi pembayaran yang tersedia di halaman tersebut.</p>
             <p>Dokumen ini merupakan tagihan dan belum menjadi bukti pembayaran. Receipt tersedia setelah pembayaran dikonfirmasi.</p>
         @endif
         @if($invoice->notes)<p>{{ $invoice->notes }}</p>@endif
     </div>
 </div>
 <div class="footer">
-    <table><tr><td>Humi HRIS · Dokumen diterbitkan secara elektronik.</td><td class="right">{{ $invoice->invoice_number }}</td></tr></table>
+    <table><tr><td>Eduja HRIS · Dokumen diterbitkan secara elektronik.</td><td class="right">{{ $invoice->invoice_number }}</td></tr></table>
 </div>
 </body>
 </html>

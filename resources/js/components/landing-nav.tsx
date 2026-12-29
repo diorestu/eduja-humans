@@ -48,16 +48,19 @@ export function LandingNav({
             >
                 <Link
                     href="/"
-                    aria-label="Humi, halaman utama"
-                    className="flex h-11 w-[7.625rem] shrink-0 items-center justify-center rounded-[var(--landing-radius-control)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-color-focus)]"
+                    aria-label="Eduja, halaman utama"
+                    className="flex h-11 shrink-0 items-center gap-2.5 rounded-[var(--landing-radius-control)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-color-focus)]"
                 >
                     <img
-                        src="/humi-wordmark.png"
-                        width={122}
+                        src="/logo.png"
+                        width={32}
                         height={32}
-                        className="h-8 w-full object-contain"
-                        alt="Humi"
+                        className="size-8 rounded-lg object-cover"
+                        alt="Eduja"
                     />
+                    <span className="text-xl font-bold tracking-tight text-[var(--landing-color-ink)]">
+                        Eduja
+                    </span>
                 </Link>
 
                 <div className="hidden items-center lg:flex">

@@ -10,9 +10,9 @@
         <meta name="theme-color" content="#3b126e" media="(prefers-color-scheme: dark)">
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-        <meta name="apple-mobile-web-app-title" content="Humi">
+        <meta name="apple-mobile-web-app-title" content="Eduja">
         <meta name="mobile-web-app-capable" content="yes">
-        <meta name="application-name" content="Humi">
+        <meta name="application-name" content="Eduja">
         <link rel="manifest" href="/manifest.webmanifest">
 
         {{-- Inline script to detect system dark mode preference and apply it immediately --}}

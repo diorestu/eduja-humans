@@ -879,7 +879,7 @@ class EmployeeController extends Controller
                 'sample' => 'budi.pratama@example.com',
                 'status' => 'Opsional',
                 'format' => 'email@domain.com',
-                'guide' => 'Email aktif dan unik untuk akses login aplikasi web & HSS (Humi Self-service).',
+                'guide' => 'Email aktif dan unik untuk akses login aplikasi web & HSS (Eduja Self-service).',
             ],
             [
                 'header' => 'No. Telepon / WhatsApp',
@@ -1910,7 +1910,7 @@ class EmployeeController extends Controller
             return back()->with('error', 'Undangan gagal: tidak dapat menjadwalkan automation karyawan.');
         }
 
-        return back()->with('success', 'Undangan login HSS (Humi Self-service) dijadwalkan melalui automation.');
+        return back()->with('success', 'Undangan login HSS (Eduja Self-service) dijadwalkan melalui automation.');
     }
 
     public function offboard(

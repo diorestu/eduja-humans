@@ -32,6 +32,6 @@ class EnsureAccountNotSuspended
         return redirect()->route('login')
             ->with('status', $user->isSuspended()
                 ? 'Akun Anda sudah tidak aktif. Hubungi admin perusahaan untuk bantuan.'
-                : 'Akun perusahaan Anda sedang dinonaktifkan. Hubungi admin Humi untuk bantuan.');
+                : 'Akun perusahaan Anda sedang dinonaktifkan. Hubungi admin Eduja untuk bantuan.');
     }
 }

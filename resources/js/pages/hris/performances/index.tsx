@@ -2153,7 +2153,7 @@ function DashboardPanel({
                         Cara Kerja & Komposisi Penilaian KPI
                     </CardTitle>
                     <CardDescription className="text-xs">
-                        Sistem penilaian kinerja Humi menggabungkan 3 pilar
+                        Sistem penilaian kinerja Eduja menggabungkan 3 pilar
                         evaluasi untuk menghasilkan nilai akhir yang objektif dan
                         adil:
                     </CardDescription>
@@ -2953,11 +2953,11 @@ function ReviewDetailPanel({
                     <CardHeader className="p-4 sm:p-5 pb-3">
                         <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
                             <Clock className="size-4 text-primary" />
-                            Aktivitas Kerja dari HSS (Humi Self-service)
+                            Aktivitas Kerja dari HSS (Eduja Self-service)
                         </CardTitle>
                         <CardDescription className="text-xs">
                             Riwayat progres mandiri yang dilaporkan oleh karyawan
-                            melalui HSS (Humi Self-service).
+                            melalui HSS (Eduja Self-service).
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="p-4 sm:p-5 pt-0 flex flex-col gap-2.5">

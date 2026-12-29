@@ -41,7 +41,7 @@ class HumiNews
                 'takeaways' => [
                     'HRIS membantu perusahaan menyatukan data dan proses HR dalam satu sistem.',
                     'Kriteria utama software HRIS adalah kelengkapan modul, kemudahan implementasi, keamanan data, dan kemampuan mengikuti struktur organisasi.',
-                    'Humi HRIS dirancang untuk perusahaan Indonesia yang membutuhkan absensi, payroll, approval, dan portal karyawan dalam satu platform.',
+                    'Eduja HRIS dirancang untuk perusahaan Indonesia yang membutuhkan absensi, payroll, approval, dan portal karyawan dalam satu platform.',
                 ],
                 'sections' => [
                     [
@@ -69,7 +69,7 @@ class HumiNews
                         'heading' => 'Kapan perusahaan perlu memakai HRIS?',
                         'body' => [
                             'Perusahaan mulai membutuhkan HRIS saat data karyawan sering tidak sinkron, proses payroll memakan waktu lama, approval cuti terlambat, atau absensi lapangan sulit dipantau. Gejala lain adalah HR harus menggabungkan banyak file setiap akhir bulan.',
-                            'Humi HRIS cocok untuk bisnis yang ingin memulai digitalisasi HR secara bertahap: mulai dari data karyawan dan absensi, lalu naik ke payroll, rekrutmen, asset management, dan performance tracker.',
+                            'Eduja HRIS cocok untuk bisnis yang ingin memulai digitalisasi HR secara bertahap: mulai dari data karyawan dan absensi, lalu naik ke payroll, rekrutmen, asset management, dan performance tracker.',
                         ],
                     ],
                 ],
@@ -88,7 +88,7 @@ class HumiNews
                     ],
                 ],
                 'related_links' => [
-                    ['label' => 'Lihat fitur Humi HRIS', 'href' => '/features'],
+                    ['label' => 'Lihat fitur Eduja HRIS', 'href' => '/features'],
                     ['label' => 'Konsultasi implementasi HRIS', 'href' => '/contact'],
                 ],
             ],
@@ -119,7 +119,7 @@ class HumiNews
                         'heading' => 'Fitur wajib aplikasi absensi karyawan',
                         'body' => [
                             'Fitur yang wajib ada meliputi jadwal shift, check-in dan check-out, lokasi kerja, koreksi absensi, pengajuan cuti, lembur, dan laporan bulanan. Fitur ini sebaiknya tidak berdiri sendiri, tetapi terhubung ke data karyawan dan payroll.',
-                            'Humi mendukung alur absensi, jadwal, cuti, lembur, approval, dan payroll agar HR tidak perlu memindahkan data dari aplikasi absensi ke spreadsheet payroll secara manual.',
+                            'Eduja mendukung alur absensi, jadwal, cuti, lembur, approval, dan payroll agar HR tidak perlu memindahkan data dari aplikasi absensi ke spreadsheet payroll secara manual.',
                         ],
                     ],
                     [
@@ -140,8 +140,8 @@ class HumiNews
                         'answer' => 'Sebaiknya ya. Integrasi absensi ke payroll membantu menghitung keterlambatan, lembur, cuti tidak dibayar, dan komponen gaji lain dengan lebih konsisten.',
                     ],
                     [
-                        'question' => 'Apakah Humi bisa dipakai untuk tim shift?',
-                        'answer' => 'Ya. Humi menyediakan modul jadwal kerja, absensi, koreksi absensi, lembur, cuti, dan payroll yang relevan untuk operasional tim shift.',
+                        'question' => 'Apakah Eduja bisa dipakai untuk tim shift?',
+                        'answer' => 'Ya. Eduja menyediakan modul jadwal kerja, absensi, koreksi absensi, lembur, cuti, dan payroll yang relevan untuk operasional tim shift.',
                     ],
                 ],
                 'related_links' => [
@@ -176,7 +176,7 @@ class HumiNews
                         'heading' => 'Data yang perlu masuk ke software payroll',
                         'body' => [
                             'Software payroll yang baik perlu membaca data karyawan, periode gaji, kehadiran, keterlambatan, lembur, cuti, tunjangan, potongan, kasbon, dan komponen gaji lain. Semua data ini harus dapat ditinjau sebelum payroll disimpan.',
-                            'Humi menghubungkan payroll dengan absensi, lembur, kasbon, dan data karyawan sehingga tim HR bisa memproses gaji dengan alur yang lebih rapi.',
+                            'Eduja menghubungkan payroll dengan absensi, lembur, kasbon, dan data karyawan sehingga tim HR bisa memproses gaji dengan alur yang lebih rapi.',
                         ],
                     ],
                     [
@@ -197,13 +197,13 @@ class HumiNews
                         'answer' => 'Software payroll mengurangi selisih gaji dengan memakai sumber data yang sama untuk absensi, lembur, cuti, kasbon, tunjangan, dan potongan sehingga HR tidak perlu rekap manual dari banyak file.',
                     ],
                     [
-                        'question' => 'Apakah Humi punya modul payroll?',
-                        'answer' => 'Ya. Humi memiliki modul payroll yang terhubung dengan data karyawan, absensi, lembur, kasbon, dan slip gaji.',
+                        'question' => 'Apakah Eduja punya modul payroll?',
+                        'answer' => 'Ya. Eduja memiliki modul payroll yang terhubung dengan data karyawan, absensi, lembur, kasbon, dan slip gaji.',
                     ],
                 ],
                 'related_links' => [
-                    ['label' => 'Lihat fitur payroll Humi', 'href' => '/features'],
-                    ['label' => 'Hubungi Humi untuk demo payroll', 'href' => '/contact'],
+                    ['label' => 'Lihat fitur payroll Eduja', 'href' => '/features'],
+                    ['label' => 'Hubungi Eduja untuk demo payroll', 'href' => '/contact'],
                 ],
             ],
             [
@@ -219,7 +219,7 @@ class HumiNews
                 'takeaways' => [
                     'Outsourcing membutuhkan struktur data yang berbeda dari perusahaan kantor biasa.',
                     'Sub-company, lokasi klien, supervisor, dan manpower request harus terhubung dengan absensi dan payroll.',
-                    'Humi menyediakan halaman solusi khusus outsourcing untuk kebutuhan operasional tersebut.',
+                    'Eduja menyediakan halaman solusi khusus outsourcing untuk kebutuhan operasional tersebut.',
                 ],
                 'sections' => [
                     [
@@ -233,7 +233,7 @@ class HumiNews
                         'heading' => 'Modul penting untuk outsourcing',
                         'body' => [
                             'HRIS untuk outsourcing sebaiknya mendukung sub-company, lokasi klien, manpower request, absensi lapangan, approval supervisor, payroll, dan billing klien. Modul ini membantu HR melihat hubungan antara kebutuhan tenaga kerja, kehadiran, biaya gaji, dan invoice.',
-                            'Humi menempatkan kebutuhan outsourcing sebagai salah satu solusi utama karena prosesnya memang berbeda dari HR internal biasa.',
+                            'Eduja menempatkan kebutuhan outsourcing sebagai salah satu solusi utama karena prosesnya memang berbeda dari HR internal biasa.',
                         ],
                     ],
                     [
@@ -254,8 +254,8 @@ class HumiNews
                         'answer' => 'Data per klien diperlukan agar perusahaan bisa memantau penempatan karyawan, absensi, kebutuhan manpower, biaya payroll, dan penagihan secara terpisah.',
                     ],
                     [
-                        'question' => 'Apakah Humi punya solusi HRIS outsourcing?',
-                        'answer' => 'Ya. Humi memiliki solusi HRIS outsourcing untuk mengelola sub-company, lokasi klien, manpower request, absensi lapangan, payroll, dan billing.',
+                        'question' => 'Apakah Eduja punya solusi HRIS outsourcing?',
+                        'answer' => 'Ya. Eduja memiliki solusi HRIS outsourcing untuk mengelola sub-company, lokasi klien, manpower request, absensi lapangan, payroll, dan billing.',
                     ],
                 ],
                 'related_links' => [

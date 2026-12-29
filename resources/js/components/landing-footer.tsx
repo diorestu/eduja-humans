@@ -24,7 +24,7 @@ export function LandingFooter({
                                 className="size-1.5 rounded-full bg-[#c4b5fd]"
                                 aria-hidden="true"
                             />
-                            Humi HRIS
+                            Eduja HRIS
                         </span>
                         <p className="mt-4 max-w-[26ch] text-xl font-semibold tracking-tight [overflow-wrap:anywhere] text-white sm:text-2xl md:text-3xl md:leading-snug">
                             Data yang sama. Keputusan yang lebih mudah.
@@ -129,7 +129,7 @@ export function LandingFooter({
                     <div className="flex flex-wrap items-center gap-4 sm:gap-6">
                         <Link
                             href="/"
-                            aria-label="Humi, halaman utama"
+                            aria-label="Eduja, halaman utama"
                             className="inline-flex size-14 items-center justify-center rounded-[var(--landing-radius-card)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#c4b5fd]"
                         >
                             <img
@@ -137,7 +137,7 @@ export function LandingFooter({
                                 width={64}
                                 height={64}
                                 className="size-14 object-contain"
-                                alt="Humi"
+                                alt="Eduja"
                             />
                         </Link>
                         <div
@@ -160,7 +160,7 @@ export function LandingFooter({
                     </div>
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-xs text-white/75">
                         <span className="whitespace-nowrap">
-                            © {new Date().getFullYear()} Humi
+                            © {new Date().getFullYear()} Eduja
                         </span>
                         <span className="whitespace-nowrap">
                             HR lebih rapi, tim lebih siap.

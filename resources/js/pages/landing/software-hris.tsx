@@ -62,7 +62,7 @@ type SharedProps = {
 
 const WHATSAPP_PHONE = '6285710999144';
 const WHATSAPP_URL = `https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(
-    'Halo Humi, saya tertarik untuk demo dan konsultasi Software HRIS Indonesia untuk perusahaan saya.',
+    'Halo Eduja, saya tertarik untuk demo dan konsultasi Software HRIS Indonesia untuk perusahaan saya.',
 )}`;
 
 const PRICE_BASIC = 2900;
@@ -282,32 +282,32 @@ export default function SoftwareHrisLandingPage({
             a: 'Software HRIS (Human Resource Information System) adalah platform perangkat lunak terintegrasi untuk mengelola seluruh fungsi administrasi sumber daya manusia, mulai dari database karyawan, absensi online, pengaturan shift, cuti, lembur, hingga penggajian (payroll). Di Indonesia, HRIS sangat penting untuk menghemat waktu administrasi hingga 85%, menghilangkan kesalahan hitung manual di Excel, serta memastikan kepatuhan terhadap regulasi ketenagakerjaan, BPJS, dan PPh 21 TER.',
         },
         {
-            q: 'Bagaimana cara kerja absensi online di Humi agar tidak bisa dimanipulasi?',
-            a: 'Humi menggunakan kombinasi validasi geofencing GPS berpresisi tinggi dan verifikasi swafoto (face recognition) langsung dari kamera smartphone. Sistem secara otomatis mendeteksi dan memblokir aplikasi Fake GPS / mock location, serta memastikan foto bukan gambar blank atau tangkapan layar tiruan.',
+            q: 'Bagaimana cara kerja absensi online di Eduja agar tidak bisa dimanipulasi?',
+            a: 'Eduja menggunakan kombinasi validasi geofencing GPS berpresisi tinggi dan verifikasi swafoto (face recognition) langsung dari kamera smartphone. Sistem secara otomatis mendeteksi dan memblokir aplikasi Fake GPS / mock location, serta memastikan foto bukan gambar blank atau tangkapan layar tiruan.',
         },
         {
-            q: 'Apakah perhitungan payroll Humi sudah mendukung PPh 21 TER dan BPJS terbaru?',
-            a: 'Ya, sistem payroll Humi sudah mengadopsi regulasi perpajakan Indonesia terbaru dengan skema PPh 21 TER (Tarif Efektif Rata-rata) serta komponen BPJS Ketenagakerjaan (JKK, JKM, JHT, JP) dan BPJS Kesehatan sesuai batas plafon upah resmi.',
+            q: 'Apakah perhitungan payroll Eduja sudah mendukung PPh 21 TER dan BPJS terbaru?',
+            a: 'Ya, sistem payroll Eduja sudah mengadopsi regulasi perpajakan Indonesia terbaru dengan skema PPh 21 TER (Tarif Efektif Rata-rata) serta komponen BPJS Ketenagakerjaan (JKK, JKM, JHT, JP) dan BPJS Kesehatan sesuai batas plafon upah resmi.',
         },
         {
             q: 'Apakah karyawan harus mengunduh aplikasi berukuran besar di HP mereka?',
-            a: 'Tidak. Humi menggunakan teknologi Progressive Web App (PWA) modern yang sangat ringan dan responsif. Karyawan cukup membuka tautan portal lewat browser di iPhone atau Android dan dapat menambahkannya ke layar utama (Add to Home Screen) tanpa menghabiskan memori penyimpanan ponsel.',
+            a: 'Tidak. Eduja menggunakan teknologi Progressive Web App (PWA) modern yang sangat ringan dan responsif. Karyawan cukup membuka tautan portal lewat browser di iPhone atau Android dan dapat menambahkannya ke layar utama (Add to Home Screen) tanpa menghabiskan memori penyimpanan ponsel.',
         },
         {
-            q: 'Apakah software HRIS Humi cocok untuk bisnis kecil, UMKM, dan startup?',
-            a: 'Sangat cocok. Humi dirancang dengan biaya yang sangat terjangkau mulai dari Rp2.900 per karyawan/bulan tanpa biaya setup awal atau biaya instalasi server. UMKM dengan 10-30 karyawan dapat langsung menggunakan fitur absensi dan manajemen personalia tanpa beban operasional tinggi.',
+            q: 'Apakah software HRIS Eduja cocok untuk bisnis kecil, UMKM, dan startup?',
+            a: 'Sangat cocok. Eduja dirancang dengan biaya yang sangat terjangkau mulai dari Rp2.900 per karyawan/bulan tanpa biaya setup awal atau biaya instalasi server. UMKM dengan 10-30 karyawan dapat langsung menggunakan fitur absensi dan manajemen personalia tanpa beban operasional tinggi.',
         },
         {
-            q: 'Bagaimana keamanan dan kerahasiaan data karyawan di Humi?',
-            a: 'Keamanan data adalah prioritas utama kami. Humi menerapkan standar enkripsi industri SSL 2048-bit dan AES-256 pada level database. Backup data cloud dilakukan otomatis setiap hari, dan akses informasi dilindungi oleh Role-Based Access Control (RBAC) sehingga hanya pihak berwenang yang dapat melihat data sensitif seperti gaji.',
+            q: 'Bagaimana keamanan dan kerahasiaan data karyawan di Eduja?',
+            a: 'Keamanan data adalah prioritas utama kami. Eduja menerapkan standar enkripsi industri SSL 2048-bit dan AES-256 pada level database. Backup data cloud dilakukan otomatis setiap hari, dan akses informasi dilindungi oleh Role-Based Access Control (RBAC) sehingga hanya pihak berwenang yang dapat melihat data sensitif seperti gaji.',
         },
         {
-            q: 'Berapa lama waktu yang dibutuhkan untuk migrasi dari Excel ke Humi?',
-            a: 'Proses onboarding sangat cepat! Humi menyediakan template impor Excel untuk data karyawan dan jadwal shift. Perusahaan biasanya sudah siap beroperasi penuh dalam waktu kurang dari 1 hari kerja, dan tim support kami siap mendampingi proses setup awal Anda secara gratis.',
+            q: 'Berapa lama waktu yang dibutuhkan untuk migrasi dari Excel ke Eduja?',
+            a: 'Proses onboarding sangat cepat! Eduja menyediakan template impor Excel untuk data karyawan dan jadwal shift. Perusahaan biasanya sudah siap beroperasi penuh dalam waktu kurang dari 1 hari kerja, dan tim support kami siap mendampingi proses setup awal Anda secara gratis.',
         },
         {
             q: 'Apakah ada masa uji coba (trial) gratis sebelum berlangganan?',
-            a: 'Ya, Anda dapat mencoba Humi secara gratis selama 30 hari penuh dengan akses ke seluruh fitur tanpa memerlukan kartu kredit. Anda juga bisa menjadwalkan sesi konsultasi dan demo langsung via WhatsApp dengan tim spesialis HRIS kami.',
+            a: 'Ya, Anda dapat mencoba Eduja secara gratis selama 30 hari penuh dengan akses ke seluruh fitur tanpa memerlukan kartu kredit. Anda juga bisa menjadwalkan sesi konsultasi dan demo langsung via WhatsApp dengan tim spesialis HRIS kami.',
         },
     ];
 
@@ -316,7 +316,7 @@ export default function SoftwareHrisLandingPage({
         {
             '@context': 'https://schema.org',
             '@type': 'SoftwareApplication',
-            name: 'Humi HRIS',
+            name: 'Eduja HRIS',
             operatingSystem: 'All (Web, Android PWA, iOS PWA)',
             applicationCategory: 'BusinessApplication',
             description:
@@ -340,7 +340,7 @@ export default function SoftwareHrisLandingPage({
         {
             '@context': 'https://schema.org',
             '@type': 'Organization',
-            name: 'Humi HRIS',
+            name: 'Eduja HRIS',
             url: appUrl || 'https://humi.id',
             logo: `${appUrl || 'https://humi.id'}/logo.png`,
             contactPoint: {
@@ -385,8 +385,8 @@ export default function SoftwareHrisLandingPage({
     return (
         <div className="min-h-screen bg-[var(--landing-color-paper)] text-[var(--landing-color-ink)] selection:bg-[var(--landing-color-accent)] selection:text-[var(--landing-color-accent-ink)]">
             <SeoHead
-                title="Software HRIS Indonesia Terbaik & Terlengkap | Humi HRIS Cloud"
-                description="Humi adalah software HRIS Indonesia terbaik berbasis cloud untuk otomatisasi database karyawan, absensi selfie GPS, kalkulasi payroll & PPh 21, cuti, lembur, dan ESS portal. Coba gratis 30 hari!"
+                title="Software HRIS Indonesia Terbaik & Terlengkap | Eduja HRIS Cloud"
+                description="Eduja adalah software HRIS Indonesia terbaik berbasis cloud untuk otomatisasi database karyawan, absensi selfie GPS, kalkulasi payroll & PPh 21, cuti, lembur, dan ESS portal. Coba gratis 30 hari!"
                 keywords="software hris indonesia, aplikasi hris terbaik, sistem hris cloud, software payroll indonesia, aplikasi absensi online gps, aplikasi manajemen karyawan, employee self service indonesia, software hris umkm enterprise, software absensi pwa"
                 canonicalPath="/software-hris"
                 image="/og-image.png"
@@ -499,7 +499,7 @@ export default function SoftwareHrisLandingPage({
                                             <span className="size-3 rounded-full bg-amber-500" aria-hidden="true" />
                                             <span className="size-3 rounded-full bg-emerald-500" aria-hidden="true" />
                                             <span className="ml-2 text-xs font-semibold text-[var(--landing-color-muted)]">
-                                                Humi HRIS Hub &bull; Cloud Dashboard
+                                                Eduja HRIS Hub &bull; Cloud Dashboard
                                             </span>
                                         </div>
                                         <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -589,7 +589,7 @@ export default function SoftwareHrisLandingPage({
 
                 {/* 2. STATS & PROOF METRICS BAR */}
                 <section
-                    aria-label="Statistik performa Humi HRIS"
+                    aria-label="Statistik performa Eduja HRIS"
                     className="border-y border-[var(--landing-color-rule)] bg-[var(--landing-color-surface)] px-5 py-8 sm:px-8"
                 >
                     <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 sm:grid-cols-4 sm:gap-8">
@@ -785,7 +785,7 @@ export default function SoftwareHrisLandingPage({
                                 Kalkulator Penghematan Operasional
                             </span>
                             <h2 id="calculator-heading" className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-                                Hitung Berapa Biaya &amp; Waktu yang Anda Hemat Bersama Humi
+                                Hitung Berapa Biaya &amp; Waktu yang Anda Hemat Bersama Eduja
                             </h2>
                             <p className="mx-auto mt-3 max-w-2xl text-sm text-[var(--landing-color-ink-soft)] leading-relaxed">
                                 Kelola karyawan tanpa beban mesin fingerprint mahal, kertas slip gaji, atau lembur admin HR tiap tanggal gajian.
@@ -886,7 +886,7 @@ export default function SoftwareHrisLandingPage({
                                             </span>
                                         </div>
                                         <div className="flex justify-between">
-                                            <span className="font-semibold text-[var(--landing-color-ink)]">Biaya Langganan Humi HRIS:</span>
+                                            <span className="font-semibold text-[var(--landing-color-ink)]">Biaya Langganan Eduja HRIS:</span>
                                             <span className="font-bold text-[var(--landing-color-accent)]">
                                                 {currencyFormatter.format(humiMonthlyCost)} / bln
                                             </span>
@@ -906,7 +906,7 @@ export default function SoftwareHrisLandingPage({
                     </div>
                 </section>
 
-                {/* 5. COMPARISON TABLE (HUMI VS MANUAL VS LEGACY) */}
+                {/* 5. COMPARISON TABLE (EDUJA VS MANUAL VS LEGACY) */}
                 <section
                     aria-labelledby="comparison-heading"
                     className="px-5 py-16 sm:px-8 sm:py-24"
@@ -917,7 +917,7 @@ export default function SoftwareHrisLandingPage({
                                 Mengapa Harus Beralih?
                             </span>
                             <h2 id="comparison-heading" className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-                                Perbandingan: Humi HRIS Cloud vs Metode Konvensional
+                                Perbandingan: Eduja HRIS Cloud vs Metode Konvensional
                             </h2>
                             <p className="mt-3 text-sm text-[var(--landing-color-ink-soft)] leading-relaxed">
                                 Lihat bagaimana sistem HRIS modern mengeliminasi kerumitan rekap manual dan software lama yang kaku.
@@ -930,7 +930,7 @@ export default function SoftwareHrisLandingPage({
                                     <tr className="border-b border-[var(--landing-color-rule)] bg-[var(--landing-color-surface-soft)]">
                                         <th scope="col" className="p-4 font-semibold text-[var(--landing-color-ink)]">Fitur &amp; Kemudahan</th>
                                         <th scope="col" className="p-4 font-bold text-[var(--landing-color-accent)] bg-[var(--landing-color-accent-soft)]/50">
-                                            Humi HRIS Cloud
+                                            Eduja HRIS Cloud
                                         </th>
                                         <th scope="col" className="p-4 font-medium text-[var(--landing-color-muted)]">
                                             Excel &amp; Fingerprint Manual
@@ -1009,7 +1009,7 @@ export default function SoftwareHrisLandingPage({
                                 Disesuaikan untuk Berbagai Karakteristik Industri di Indonesia
                             </h2>
                             <p className="mt-3 text-sm text-[var(--landing-color-ink-soft)] leading-relaxed">
-                                Setiap sektor memiliki tantangan HR unik. Humi memberikan fleksibilitas alur kerja untuk kebutuhan bisnis Anda.
+                                Setiap sektor memiliki tantangan HR unik. Eduja memberikan fleksibilitas alur kerja untuk kebutuhan bisnis Anda.
                             </p>
                         </div>
 
@@ -1223,7 +1223,7 @@ export default function SoftwareHrisLandingPage({
                                     Apa Itu Software HRIS dan Bagaimana Cara Kerjanya?
                                 </h3>
                                 <p className="mt-3">
-                                    <strong>Human Resource Information System (HRIS)</strong> adalah sistem berbasis perangkat lunak yang dirancang untuk mengotomatiskan pengelolaan data personalia, absensi, evaluasi kinerja, hingga perhitungan gaji (payroll). Di era kerja modern di mana model kerja hybrid dan mobile semakin umum, HRIS berbasis cloud seperti Humi memungkinkan HR dan karyawan mengakses informasi yang sama secara real-time dari mana saja tanpa ketergantungan pada berkas manual.
+                                    <strong>Human Resource Information System (HRIS)</strong> adalah sistem berbasis perangkat lunak yang dirancang untuk mengotomatiskan pengelolaan data personalia, absensi, evaluasi kinerja, hingga perhitungan gaji (payroll). Di era kerja modern di mana model kerja hybrid dan mobile semakin umum, HRIS berbasis cloud seperti Eduja memungkinkan HR dan karyawan mengakses informasi yang sama secara real-time dari mana saja tanpa ketergantungan pada berkas manual.
                                 </p>
                             </article>
 
@@ -1258,7 +1258,7 @@ export default function SoftwareHrisLandingPage({
                                 Pertanyaan yang Sering Diajukan (FAQ)
                             </h2>
                             <p className="mt-3 text-sm text-[var(--landing-color-ink-soft)]">
-                                Temukan jawaban lengkap seputar fitur, implementasi, dan keamanan software HRIS Humi.
+                                Temukan jawaban lengkap seputar fitur, implementasi, dan keamanan software HRIS Eduja.
                             </p>
                         </div>
 
@@ -1298,7 +1298,7 @@ export default function SoftwareHrisLandingPage({
                             Bergabung Bersama Ratusan Perusahaan Cerdas di Indonesia
                         </span>
                         <h2 id="cta-heading" className="mx-auto mt-4 max-w-3xl text-3xl font-bold tracking-tight sm:text-5xl text-white">
-                            Tingkatkan Produktivitas HR Anda Hari Ini Bersama Humi
+                            Tingkatkan Produktivitas HR Anda Hari Ini Bersama Eduja
                         </h2>
                         <p className="mx-auto mt-4 max-w-2xl text-sm sm:text-base text-white/80 leading-relaxed">
                             Mulai uji coba 30 hari tanpa komitmen. Tim spesialis kami siap mendampingi proses migrasi data dari Excel secara gratis.

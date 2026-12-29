@@ -3,10 +3,10 @@ import createServer from '@inertiajs/react/server';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import ReactDOMServer from 'react-dom/server';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Humi - Easy HR Management';
+const appName = import.meta.env.VITE_APP_NAME || 'Eduja - Easy HR Management';
 const formatTitle = (title?: string) =>
     title
-        ? title.includes('Humi')
+        ? title.includes('Eduja')
             ? title
             : `${title} - ${appName}`
         : appName;

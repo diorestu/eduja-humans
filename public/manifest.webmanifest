@@ -1,7 +1,7 @@
 {
-    "name": "Humi - HR Information System",
-    "short_name": "Humi",
-    "description": "HSS (Humi Self-service) untuk karyawan: absensi, cuti, lembur, dan payroll dalam satu aplikasi.",
+    "name": "Eduja - HR Information System",
+    "short_name": "Eduja",
+    "description": "HSS (Eduja Self-service) untuk karyawan: absensi, cuti, lembur, dan payroll dalam satu aplikasi.",
     "start_url": "/portal",
     "scope": "/",
     "display": "standalone",

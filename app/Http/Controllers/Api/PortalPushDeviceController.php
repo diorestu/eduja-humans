@@ -35,7 +35,7 @@ class PortalPushDeviceController extends Controller
         $testSent = $webPush->sendToSubscription(
             $subscription,
             'Notifikasi berhasil diaktifkan',
-            'Perangkat ini siap menerima pengingat absensi dari Humi.',
+            'Perangkat ini siap menerima pengingat absensi dari Eduja.',
             '/portal/attendance',
         );
 
@@ -74,7 +74,7 @@ class PortalPushDeviceController extends Controller
         $testSent = $fcm->sendToToken(
             $validated['token'],
             'Notifikasi berhasil diaktifkan',
-            'Perangkat ini siap menerima pengingat absensi dari Humi.',
+            'Perangkat ini siap menerima pengingat absensi dari Eduja.',
             '/portal/attendance',
         );
 

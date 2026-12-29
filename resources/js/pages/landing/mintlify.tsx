@@ -28,7 +28,7 @@ const ink = '#08090a';
 const trueBlack = '#000000';
 const mist = '#f2f2f2';
 const WHATSAPP_CONTACT_URL =
-    'https://wa.me/6285710999144?text=Halo%20Humi%2C%20saya%20ingin%20konsultasi%20tentang%20HRIS.';
+    'https://wa.me/6285710999144?text=Halo%20Eduja%2C%20saya%20ingin%20konsultasi%20tentang%20HRIS.';
 
 const modules = [
     {
@@ -86,9 +86,9 @@ const fmt = new Intl.NumberFormat('id-ID', {
 });
 
 
-const SEO_TITLE = 'Humi HRIS - Software HRIS Indonesia';
+const SEO_TITLE = 'Eduja HRIS - Software HRIS Indonesia';
 const SEO_DESCRIPTION =
-    'Humi adalah software HRIS Indonesia untuk mengelola data karyawan, absensi, cuti, lembur, payroll, approval, dan portal karyawan dalam satu platform.';
+    'Eduja adalah software HRIS Indonesia untuk mengelola data karyawan, absensi, cuti, lembur, payroll, approval, dan portal karyawan dalam satu platform.';
 const SEO_KEYWORDS =
     'software HRIS Indonesia, aplikasi HRIS, HR management system, aplikasi absensi karyawan, software payroll Indonesia, manajemen karyawan, aplikasi cuti karyawan, portal karyawan';
 
@@ -176,7 +176,7 @@ export default function MintlifyLanding({
                     {
                         '@context': 'https://schema.org',
                         '@type': 'SoftwareApplication',
-                        name: 'Humi HRIS',
+                        name: 'Eduja HRIS',
                         applicationCategory: 'BusinessApplication',
                         operatingSystem: 'Web',
                         url: `${siteUrl}/landing-v2`,
@@ -215,7 +215,7 @@ export default function MintlifyLanding({
                         <Link href="/" className="flex items-center gap-3">
                             <img
                                 src="/logo.png"
-                                alt="Humi"
+                                alt="Eduja"
                                 className="h-8 w-auto"
                             />
                         </Link>
@@ -265,7 +265,7 @@ export default function MintlifyLanding({
                             <p
                                 className={`mx-auto mt-5 max-w-2xl ${frontHeroSubtitleClass}`}
                             >
-                                Humi menyatukan data karyawan, absensi, cuti,
+                                Eduja menyatukan data karyawan, absensi, cuti,
                                 payroll, approval, dan portal karyawan dalam
                                 satu platform yang mudah digunakan.
                             </p>
@@ -356,13 +356,13 @@ export default function MintlifyLanding({
                     <section className="bg-white py-20">
                         <div className="mx-auto grid max-w-[1200px] gap-10 px-5 lg:grid-cols-[0.85fr_1.15fr]">
                             <div>
-                                <p className="eyebrow">Mengapa Humi</p>
+                                <p className="eyebrow">Mengapa Eduja</p>
                                 <h2 className="mt-3 text-[40px] leading-[1.15] font-semibold text-[#08090a]">
                                     Dirancang untuk tim modern yang ingin
                                     bergerak cepat
                                 </h2>
                                 <p className="mt-4 text-[16px] leading-[1.5] text-black/65">
-                                    Humi membantu tim HR mengurangi pekerjaan
+                                    Eduja membantu tim HR mengurangi pekerjaan
                                     manual sehingga fokus pada strategi
                                     pengembangan SDM yang lebih bernilai.
                                 </p>
@@ -480,7 +480,7 @@ export default function MintlifyLanding({
                         <div className="flex items-center gap-4">
                             <img
                                 src="/logo.png"
-                                alt="Humi"
+                                alt="Eduja"
                                 className="h-7 w-auto"
                             />
                             <div className="h-4 w-px bg-black/15" aria-hidden="true" />
@@ -491,7 +491,7 @@ export default function MintlifyLanding({
                             />
                         </div>
                         <p>
-                            &copy; {new Date().getFullYear()} Humi. All rights
+                            &copy; {new Date().getFullYear()} Eduja. All rights
                             reserved.
                         </p>
                         <div className="flex gap-5">
@@ -506,7 +506,7 @@ export default function MintlifyLanding({
                     href={WHATSAPP_CONTACT_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Hubungi Humi via WhatsApp"
+                    aria-label="Hubungi Eduja via WhatsApp"
                     className="fixed right-4 bottom-4 z-50 inline-flex size-12 items-center justify-center rounded-full border border-black/10 bg-white shadow-lg transition-transform hover:-translate-y-0.5 active:translate-y-0 sm:right-6 sm:bottom-6 sm:size-14"
                 >
                     <img

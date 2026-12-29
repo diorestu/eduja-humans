@@ -832,7 +832,7 @@ export default function Profile({
                                         />
                                         <div>
                                             <Label htmlFor="portal_kasbon_enabled">
-                                                Tampilkan Kasbon di HSS (Humi
+                                                Tampilkan Kasbon di HSS (Eduja
                                                 Self-service)
                                             </Label>
                                             <p className="mt-1 text-xs text-slate-500">

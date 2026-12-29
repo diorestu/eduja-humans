@@ -130,7 +130,7 @@ const formatCurrency = (value: string | number | null) => {
 
 const stripText = (value: string | null, maxLength = 155) => {
     const fallback =
-        'Lowongan aktif Humi HRIS. Lihat detail posisi, kualifikasi, benefit, dan kirim lamaran secara online.';
+        'Lowongan aktif Eduja HRIS. Lihat detail posisi, kualifikasi, benefit, dan kirim lamaran secara online.';
     const clean = (value ?? fallback).replace(/<[^>]*>/g, ' ');
     const text = clean.replace(/\s+/g, ' ').trim();
 
@@ -188,9 +188,9 @@ export default function CareerShowPage() {
     return (
         <>
             <SeoHead
-                title={`${vacancy.title} - Karier Humi HRIS`}
+                title={`${vacancy.title} - Karier Eduja HRIS`}
                 description={stripText(vacancy.description)}
-                keywords={`${vacancy.title}, karier Humi, lowongan ${vacancy.position ?? vacancy.title}, ${vacancy.location ?? 'Indonesia'}, lowongan HRIS`}
+                keywords={`${vacancy.title}, karier Eduja, lowongan ${vacancy.position ?? vacancy.title}, ${vacancy.location ?? 'Indonesia'}, lowongan HRIS`}
                 canonicalPath={`/careers/${vacancy.slug}`}
                 type="article"
             />
@@ -203,7 +203,7 @@ export default function CareerShowPage() {
                                 href={vacancy.list_url}
                                 className="text-lg font-semibold tracking-[-0.03em] text-[var(--landing-color-ink)]"
                             >
-                                Humi Careers
+                                Eduja Careers
                             </Link>
                             <p className="text-sm text-[var(--landing-color-muted)]">
                                 Temukan peran yang cocok untuk langkah
@@ -339,7 +339,7 @@ export default function CareerShowPage() {
                                 <CardDescription>
                                     Ceritakan sedikit tentang diri Anda. Data
                                     ini hanya digunakan untuk proses rekrutmen
-                                    Humi.
+                                    Eduja.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>

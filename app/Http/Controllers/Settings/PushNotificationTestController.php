@@ -15,7 +15,7 @@ class PushNotificationTestController extends Controller
 {
     public function send(Request $request, FcmNotificationService $fcm, WebPushService $legacyWebPush): RedirectResponse
     {
-        $title = 'Test Notifikasi Humi';
+        $title = 'Test Notifikasi Eduja';
         $body = 'Notifikasi push dari server berhasil dikirim.';
         $url = '/portal';
 

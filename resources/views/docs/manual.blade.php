@@ -110,7 +110,7 @@
                         <div class="inline-flex items-center gap-3 rounded-full border border-[#dbe8ea] bg-[#f6fbfb] px-4 py-2 text-sm font-medium text-[#33555a]">
                             <img
                                 src="{{ asset('logo-color.png') }}"
-                                alt="Humi"
+                                alt="Eduja"
                                 class="h-6 w-auto"
                             >
                             Dokumentasi Operasional Admin

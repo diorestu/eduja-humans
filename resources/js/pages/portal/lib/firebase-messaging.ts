@@ -95,7 +95,7 @@ export async function enableAttendancePush(): Promise<string> {
     stopForegroundListener?.();
     stopForegroundListener = onMessage(messaging, (payload) => {
         void registration.showNotification(
-            payload.notification?.title ?? 'Humi',
+            payload.notification?.title ?? 'Eduja',
             {
                 body: payload.notification?.body ?? 'Ada pengingat baru.',
                 icon: '/icons/icon-192.png',

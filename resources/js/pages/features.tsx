@@ -29,7 +29,7 @@ import SeoHead from '@/components/seo-head';
 import { dashboard, register } from '@/routes';
 
 const WHATSAPP_CONTACT_URL =
-    'https://wa.me/6285710999144?text=Halo%20Humi%2C%20saya%20ingin%20konsultasi%20fitur%20HRIS.';
+    'https://wa.me/6285710999144?text=Halo%20Eduja%2C%20saya%20ingin%20konsultasi%20fitur%20HRIS.';
 
 const featureGroups = [
     {
@@ -116,9 +116,9 @@ const industrySolutions = [
 ];
 
 const SEO_TITLE =
-    'Fitur Humi HRIS - Absensi, Payroll, Rekrutmen, dan Portal Karyawan';
+    'Fitur Eduja HRIS - Absensi, Payroll, Rekrutmen, dan Portal Karyawan';
 const SEO_DESCRIPTION =
-    'Lihat fitur Humi HRIS untuk manajemen karyawan, absensi, cuti, lembur, payroll, rekrutmen, asset management, performance tracker, dan portal karyawan.';
+    'Lihat fitur Eduja HRIS untuk manajemen karyawan, absensi, cuti, lembur, payroll, rekrutmen, asset management, performance tracker, dan portal karyawan.';
 
 export default function Features() {
     const { auth } = usePage().props as {
@@ -131,7 +131,7 @@ export default function Features() {
     const structuredData = {
         '@context': 'https://schema.org',
         '@type': 'SoftwareApplication',
-        name: 'Humi HRIS',
+        name: 'Eduja HRIS',
         applicationCategory: 'BusinessApplication',
         operatingSystem: 'Web',
         description: SEO_DESCRIPTION,
@@ -160,7 +160,7 @@ export default function Features() {
                                         className="size-2 rounded-full bg-[var(--landing-color-accent)]"
                                         aria-hidden="true"
                                     />
-                                    Fitur Humi HRIS
+                                    Fitur Eduja HRIS
                                 </span>
                                 <h1
                                     className={`mt-4 max-w-2xl ${frontHeroTitleClass}`}
@@ -173,7 +173,7 @@ export default function Features() {
                                 <p
                                     className={`mt-5 max-w-xl ${frontHeroSubtitleClass}`}
                                 >
-                                    Humi menyatukan data karyawan, absensi,
+                                    Eduja menyatukan data karyawan, absensi,
                                     cuti, lembur, payroll, rekrutmen, aset, dan
                                     performa dalam alur kerja yang mudah dipakai
                                     oleh HR, manajer, dan karyawan.
@@ -367,7 +367,7 @@ export default function Features() {
                                 </h2>
                                 <p className="mt-3 max-w-xl text-sm leading-6 text-[var(--landing-color-paper)]/75 sm:text-base">
                                     Ceritakan jumlah karyawan, alur approval,
-                                    dan modul prioritas Anda. Tim Humi siap
+                                    dan modul prioritas Anda. Tim Eduja siap
                                     membantu.
                                 </p>
                                 <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -375,7 +375,7 @@ export default function Features() {
                                         href="/contact"
                                         className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--landing-radius-control)] bg-[var(--landing-color-paper)] px-5 py-2.5 text-sm font-semibold text-[var(--landing-color-ink)] transition-transform hover:-translate-y-px"
                                     >
-                                        Hubungi Tim Humi
+                                        Hubungi Tim Eduja
                                         <ShieldCheck className="size-4" />
                                     </Link>
                                     <a
@@ -398,7 +398,7 @@ export default function Features() {
                     href={WHATSAPP_CONTACT_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Hubungi Humi via WhatsApp"
+                    aria-label="Hubungi Eduja via WhatsApp"
                     className="fixed right-4 bottom-4 z-[var(--landing-z-sticky)] inline-flex size-12 items-center justify-center rounded-full border border-[var(--landing-color-rule)] bg-[var(--landing-color-surface)] shadow-[var(--landing-shadow-float)] transition-transform duration-[var(--landing-duration-press)] ease-[var(--landing-ease-out)] hover:-translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-color-focus)] active:translate-y-0 motion-reduce:transform-none motion-reduce:transition-none sm:right-6 sm:bottom-6 sm:size-14"
                 >
                     <img

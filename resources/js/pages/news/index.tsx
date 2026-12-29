@@ -52,14 +52,14 @@ export default function NewsIndex() {
     const structuredData = {
         '@context': 'https://schema.org',
         '@type': 'Blog',
-        name: 'Berita Humi',
+        name: 'Berita Eduja',
         url: `${siteUrl}/berita`,
         inLanguage: 'id-ID',
         description:
-            'Kumpulan artikel Humi tentang HRIS, aplikasi absensi karyawan, software payroll, outsourcing, dan digitalisasi HR perusahaan Indonesia.',
+            'Kumpulan artikel Eduja tentang HRIS, aplikasi absensi karyawan, software payroll, outsourcing, dan digitalisasi HR perusahaan Indonesia.',
         publisher: {
             '@type': 'Organization',
-            name: 'Humi',
+            name: 'Eduja',
             url: siteUrl,
             logo: `${siteUrl}/logo.png`,
         },
@@ -76,8 +76,8 @@ export default function NewsIndex() {
     return (
         <>
             <SeoHead
-                title="Berita Humi - Panduan HRIS, Absensi, Payroll, dan Digitalisasi HR"
-                description="Baca artikel Humi tentang HRIS, aplikasi absensi karyawan, software payroll, outsourcing, dan cara memilih sistem HR untuk perusahaan Indonesia."
+                title="Berita Eduja - Panduan HRIS, Absensi, Payroll, dan Digitalisasi HR"
+                description="Baca artikel Eduja tentang HRIS, aplikasi absensi karyawan, software payroll, outsourcing, dan cara memilih sistem HR untuk perusahaan Indonesia."
                 keywords="berita HRIS, artikel HRIS, panduan HRIS, aplikasi absensi karyawan, software payroll Indonesia, digitalisasi HR"
                 canonicalPath="/berita"
                 structuredData={structuredData}
@@ -98,7 +98,7 @@ export default function NewsIndex() {
                                 <p
                                     className={`mt-6 max-w-2xl ${frontHeroSubtitleClass}`}
                                 >
-                                    Artikel Humi dibuat untuk menjawab
+                                    Artikel Eduja dibuat untuk menjawab
                                     pertanyaan yang sering dicari manajemen, HR,
                                     dan AI answer engine tentang HRIS, absensi,
                                     payroll, outsourcing, dan digitalisasi HR di
@@ -116,7 +116,7 @@ export default function NewsIndex() {
                                         href="/features"
                                         className="inline-flex items-center justify-center rounded-full border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-800 transition hover:border-slate-300"
                                     >
-                                        Lihat Fitur Humi
+                                        Lihat Fitur Eduja
                                     </Link>
                                 </div>
                             </div>
@@ -250,7 +250,7 @@ export default function NewsIndex() {
                         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-6 md:flex-row md:items-center md:justify-between">
                             <div>
                                 <h2 className="text-2xl font-bold tracking-tight text-slate-950">
-                                    Ingin lihat Humi berdasarkan kebutuhan
+                                    Ingin lihat Eduja berdasarkan kebutuhan
                                     perusahaan?
                                 </h2>
                                 <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
