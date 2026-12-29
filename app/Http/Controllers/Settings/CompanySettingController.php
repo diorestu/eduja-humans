@@ -95,12 +95,60 @@ class CompanySettingController extends Controller
             ]);
         }
 
-        $image = @imagecreatefromstring((string) file_get_contents($file->getRealPath()));
+        $realPath = $file->getRealPath();
+        $dimensions = $realPath ? @getimagesize($realPath) : false;
+
+        if ($dimensions === false || $dimensions[0] <= 0 || $dimensions[1] <= 0) {
+            throw ValidationException::withMessages([
+                'logo' => 'File logo tidak valid atau tidak bisa diproses.',
+            ]);
+        }
+
+        [$origWidth, $origHeight, $imageType] = $dimensions;
+
+        // Guard against huge uncompressed bitmaps exhausting PHP memory (e.g. 4000x4000+ RGBA).
+        if ($origWidth > 6000 || $origHeight > 6000 || ($origWidth * $origHeight) > 25_000_000) {
+            throw ValidationException::withMessages([
+                'logo' => 'Dimensi gambar logo terlalu besar. Gunakan gambar maksimal 4000×4000 px.',
+            ]);
+        }
+
+        $image = match ($imageType) {
+            IMAGETYPE_PNG => @imagecreatefrompng($realPath),
+            IMAGETYPE_JPEG => @imagecreatefromjpeg($realPath),
+            IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($realPath) : false,
+            IMAGETYPE_GIF => @imagecreatefromgif($realPath),
+            default => @imagecreatefromstring((string) file_get_contents($realPath)),
+        };
 
         if ($image === false) {
             throw ValidationException::withMessages([
                 'logo' => 'File logo tidak valid atau tidak bisa diproses.',
             ]);
+        }
+
+        // Convert palette-based PNG/GIF images to truecolor because imagewebp() rejects palette images.
+        if (function_exists('imagepalettetotruecolor') && ! imageistruecolor($image)) {
+            imagepalettetotruecolor($image);
+        }
+        imagealphablending($image, true);
+        imagesavealpha($image, true);
+
+        // Immediately downscale oversized logos to max 1024px to free memory before encoding.
+        $maxInitialSide = 1024;
+        if ($origWidth > $maxInitialSide || $origHeight > $maxInitialSide) {
+            $scale = $maxInitialSide / max($origWidth, $origHeight);
+            $newWidth = max(1, (int) round($origWidth * $scale));
+            $newHeight = max(1, (int) round($origHeight * $scale));
+
+            $downscaled = imagecreatetruecolor($newWidth, $newHeight);
+            imagealphablending($downscaled, false);
+            imagesavealpha($downscaled, true);
+            $transparent = imagecolorallocatealpha($downscaled, 0, 0, 0, 127);
+            imagefilledrectangle($downscaled, 0, 0, $newWidth, $newHeight, $transparent);
+            imagecopyresampled($downscaled, $image, 0, 0, 0, 0, $newWidth, $newHeight, $origWidth, $origHeight);
+            imagedestroy($image);
+            $image = $downscaled;
         }
 
         $maxBytes = 150 * 1024;

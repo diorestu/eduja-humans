@@ -14,7 +14,7 @@ class SuperAdminSeeder extends Seeder
     public function run(): void
     {
         $email = config('auth.superadmin.email', env('SUPERADMIN_EMAIL', 'superadmin@humi.local'));
-        $name = config('auth.superadmin.name', env('SUPERADMIN_NAME', 'Humi Super Admin'));
+        $name = config('auth.superadmin.name', env('SUPERADMIN_NAME', 'Eduja Super Admin'));
         $password = config('auth.superadmin.password', env('SUPERADMIN_PASSWORD', 'ChangeMe123!'));
         $phone = config('auth.superadmin.phone', env('SUPERADMIN_PHONE', '628111111111'));
 
@@ -36,7 +36,7 @@ class SuperAdminSeeder extends Seeder
 
         User::query()->create([
             'name' => $name,
-            'company_name' => 'Humi Internal',
+            'company_name' => 'Eduja Internal',
             'email' => $email,
             'phone' => $phone,
             'email_verified_at' => now(),
