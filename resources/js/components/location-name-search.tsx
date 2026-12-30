@@ -12,7 +12,7 @@ type LocationNameSearchProps = {
 
 export function LocationNameSearch({
     onSelect,
-    placeholder = 'Cari nama lokasi, gedung, mall, atau jalan...',
+    placeholder = 'Cari nama tempat, gedung, kantor, atau toko...',
     className = '',
 }: LocationNameSearchProps) {
     const [query, setQuery] = useState('');
@@ -71,7 +71,7 @@ export function LocationNameSearch({
     }, [query]);
 
     const handleChoose = (item: GeocodeResult) => {
-        setQuery(item.displayName ?? '');
+        setQuery(item.placeName ?? item.displayName ?? '');
         setIsOpen(false);
         setResults([]);
         setHasSearched(false);
@@ -185,11 +185,19 @@ export function LocationNameSearch({
                                             className="mt-0.5 size-3.5 shrink-0 text-primary"
                                         />
                                         <span className="min-w-0 flex-1">
-                                            <span className="block font-medium text-foreground">
-                                                {item.displayName ||
+                                            <span className="block font-semibold text-foreground">
+                                                {item.placeName ||
+                                                    item.displayName ||
                                                     'Lokasi terpilih'}
                                             </span>
-                                            <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">
+                                            {item.displayName &&
+                                            item.displayName !==
+                                                item.placeName ? (
+                                                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                                                    {item.displayName}
+                                                </span>
+                                            ) : null}
+                                            <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground/80">
                                                 {item.latitude.toFixed(6)},{' '}
                                                 {item.longitude.toFixed(6)}
                                             </span>

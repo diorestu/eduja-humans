@@ -1192,6 +1192,15 @@ export default function SubCompaniesIndex() {
                                         result.longitude,
                                     );
                                     if (
+                                        result.placeName &&
+                                        !locationForm.data.name.trim()
+                                    ) {
+                                        locationForm.setData(
+                                            'name',
+                                            result.placeName,
+                                        );
+                                    }
+                                    if (
                                         result.displayName &&
                                         !locationForm.data.address.trim()
                                     ) {
@@ -1202,9 +1211,11 @@ export default function SubCompaniesIndex() {
                                     }
                                     setGeocodeMessage({
                                         type: 'success',
-                                        text: result.displayName
-                                            ? `Titik ditemukan: ${result.displayName}`
-                                            : 'Titik lokasi berhasil ditemukan di peta.',
+                                        text: result.placeName
+                                            ? `Tempat ditemukan: ${result.placeName}`
+                                            : result.displayName
+                                              ? `Titik ditemukan: ${result.displayName}`
+                                              : 'Titik lokasi berhasil ditemukan di peta.',
                                     });
                                 }}
                             />
