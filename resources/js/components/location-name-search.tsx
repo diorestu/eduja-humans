@@ -104,7 +104,32 @@ export function LocationNameSearch({
                             setIsOpen(true);
                         }
                     }}
-                    onKeyDown={(event) => {
+                    onKeyDown={async (event) => {
+                        if (event.key === 'Enter') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const trimmed = query.trim();
+                            if (trimmed.length < 2) {
+                                return;
+                            }
+                            const requestId = requestIdRef.current + 1;
+                            requestIdRef.current = requestId;
+                            setIsSearching(true);
+                            try {
+                                const items = await searchLocations(trimmed, 6);
+                                if (requestIdRef.current !== requestId) {
+                                    return;
+                                }
+                                setResults(items);
+                                setHasSearched(true);
+                                setIsOpen(true);
+                            } finally {
+                                if (requestIdRef.current === requestId) {
+                                    setIsSearching(false);
+                                }
+                            }
+                            return;
+                        }
                         if (event.key === 'Escape') {
                             setIsOpen(false);
                         }
