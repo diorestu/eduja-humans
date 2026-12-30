@@ -16,6 +16,7 @@ import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileCo
 import DeleteUser from '@/components/delete-user';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
+import { LocationNameSearch } from '@/components/location-name-search';
 import { MapboxLocationMap } from '@/components/mapbox-location-map';
 import { Button } from '@/components/ui/button';
 import {
@@ -1621,43 +1622,80 @@ export default function Profile({
                                         </DialogHeader>
                                         {mapPickerIndex !== null &&
                                         attendanceLocations[mapPickerIndex] ? (
-                                            <div className="overflow-hidden rounded-lg border">
-                                                <LocationMapPicker
-                                                    latitude={String(
-                                                        attendanceLocations[
-                                                            mapPickerIndex
-                                                        ].latitude ?? '',
-                                                    )}
-                                                    longitude={String(
-                                                        attendanceLocations[
-                                                            mapPickerIndex
-                                                        ].longitude ?? '',
-                                                    )}
-                                                    radiusMeters={
-                                                        Number(
-                                                            attendanceLocations[
-                                                                mapPickerIndex
-                                                            ].radius_meters,
-                                                        ) || 100
-                                                    }
-                                                    locationName={
-                                                        attendanceLocations[
-                                                            mapPickerIndex
-                                                        ].name ||
-                                                        'Lokasi Absensi'
-                                                    }
-                                                    onSelect={(
-                                                        latitude,
-                                                        longitude,
-                                                    ) => {
+                                            <div className="space-y-3">
+                                                <LocationNameSearch
+                                                    onSelect={(result) => {
                                                         handleAttendanceLocationSelect(
                                                             mapPickerIndex,
-                                                            latitude,
-                                                            longitude,
+                                                            result.latitude,
+                                                            result.longitude,
                                                         );
-                                                        setMapPickerIndex(null);
+                                                        if (
+                                                            result.displayName
+                                                        ) {
+                                                            setAttendanceLocations(
+                                                                (current) =>
+                                                                    current.map(
+                                                                        (
+                                                                            item,
+                                                                            currentIndex,
+                                                                        ) =>
+                                                                            currentIndex ===
+                                                                            mapPickerIndex
+                                                                                ? {
+                                                                                      ...item,
+                                                                                      address:
+                                                                                          item.address?.trim()
+                                                                                              ? item.address
+                                                                                              : result.displayName ??
+                                                                                                '',
+                                                                                  }
+                                                                                : item,
+                                                                    ),
+                                                            );
+                                                        }
                                                     }}
                                                 />
+                                                <div className="overflow-hidden rounded-lg border">
+                                                    <LocationMapPicker
+                                                        latitude={String(
+                                                            attendanceLocations[
+                                                                mapPickerIndex
+                                                            ].latitude ?? '',
+                                                        )}
+                                                        longitude={String(
+                                                            attendanceLocations[
+                                                                mapPickerIndex
+                                                            ].longitude ?? '',
+                                                        )}
+                                                        radiusMeters={
+                                                            Number(
+                                                                attendanceLocations[
+                                                                    mapPickerIndex
+                                                                ].radius_meters,
+                                                            ) || 100
+                                                        }
+                                                        locationName={
+                                                            attendanceLocations[
+                                                                mapPickerIndex
+                                                            ].name ||
+                                                            'Lokasi Absensi'
+                                                        }
+                                                        onSelect={(
+                                                            latitude,
+                                                            longitude,
+                                                        ) => {
+                                                            handleAttendanceLocationSelect(
+                                                                mapPickerIndex,
+                                                                latitude,
+                                                                longitude,
+                                                            );
+                                                            setMapPickerIndex(
+                                                                null,
+                                                            );
+                                                        }}
+                                                    />
+                                                </div>
                                             </div>
                                         ) : null}
                                     </DialogContent>

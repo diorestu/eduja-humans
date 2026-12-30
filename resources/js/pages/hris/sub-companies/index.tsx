@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, FormEvent } from 'react';
 import InputError from '@/components/input-error';
+import { LocationNameSearch } from '@/components/location-name-search';
 import { MapboxLocationMap } from '@/components/mapbox-location-map';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -1183,6 +1184,30 @@ export default function SubCompaniesIndex() {
                                     </Button>
                                 </div>
                             </div>
+
+                            <LocationNameSearch
+                                onSelect={(result) => {
+                                    handleMapSelect(
+                                        result.latitude,
+                                        result.longitude,
+                                    );
+                                    if (
+                                        result.displayName &&
+                                        !locationForm.data.address.trim()
+                                    ) {
+                                        locationForm.setData(
+                                            'address',
+                                            result.displayName,
+                                        );
+                                    }
+                                    setGeocodeMessage({
+                                        type: 'success',
+                                        text: result.displayName
+                                            ? `Titik ditemukan: ${result.displayName}`
+                                            : 'Titik lokasi berhasil ditemukan di peta.',
+                                    });
+                                }}
+                            />
 
                             {geocodeMessage ? (
                                 <p
