@@ -25,7 +25,7 @@ type Props = {
 type ActivityItem = {
     title: string;
     description: string;
-    hrefKey: keyof PortalLinkMap;
+    hrefKey?: keyof PortalLinkMap;
     fallbackHref: string;
     icon: LucideIcon;
     badge?: string;
@@ -61,9 +61,8 @@ const menuItems: ActivityItem[] = [
     },
     {
         title: 'Catatan Aktivitas',
-        description: 'Ringkasan pekerjaan harian dan log aktivitas portal.',
-        hrefKey: 'performance_activity',
-        fallbackHref: '/portal/activity/performance',
+        description: 'Input dan riwayat catatan pekerjaan harian Anda.',
+        fallbackHref: '/portal/activity/notes',
         icon: ClipboardList,
     },
     {
@@ -113,7 +112,7 @@ export default function PortalActivityPage({ pageTitle }: Props) {
     const links = portal?.links ?? fallbackLinks;
     const activities = menuItems.map((item) => ({
         ...item,
-        href: links[item.hrefKey] ?? item.fallbackHref,
+        href: (item.hrefKey ? links[item.hrefKey] : undefined) ?? item.fallbackHref,
     }));
     const [clientVisit, ...secondaryActivities] = activities;
     const secondaryMenuItems = [

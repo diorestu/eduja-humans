@@ -316,6 +316,11 @@ class UserPortalSectionController extends Controller
         return $this->renderForUser($request, 'portal/client-visits', 'Client Visit');
     }
 
+    public function activityNotes(Request $request): Response|RedirectResponse
+    {
+        return $this->renderForUser($request, 'portal/activity-notes', 'Catatan Aktivitas');
+    }
+
     public function performanceActivity(Request $request): Response|RedirectResponse
     {
         return $this->renderForUser($request, 'portal/performance-activity', 'Performance');

@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Mobile\V1\PayrollController;
 use App\Http\Controllers\Api\Mobile\V1\PortalController;
 use App\Http\Controllers\Api\Mobile\V1\ProfileController as MobileProfileController;
 use App\Http\Controllers\Api\Mobile\V1\ShiftChangeRequestController;
+use App\Http\Controllers\Api\PortalActivityNoteController;
 use App\Http\Controllers\Api\PortalApprovalController;
 use App\Http\Controllers\Api\PortalClientVisitController;
 use App\Http\Controllers\Api\PortalPerformanceController;
@@ -463,6 +464,9 @@ Route::middleware(['auth', 'account.activated', 'account.not_suspended'])->group
     Route::get('portal/api/client-visits', [PortalClientVisitController::class, 'index'])->name('portal.api.client-visits.index');
     Route::post('portal/api/client-visits', [PortalClientVisitController::class, 'store'])->name('portal.api.client-visits.store');
     Route::put('portal/api/client-visits/{visit}/clock-out', [PortalClientVisitController::class, 'clockOut'])->name('portal.api.client-visits.clock-out');
+    Route::get('portal/api/activity-notes', [PortalActivityNoteController::class, 'index'])->name('portal.api.activity-notes.index');
+    Route::post('portal/api/activity-notes', [PortalActivityNoteController::class, 'store'])->name('portal.api.activity-notes.store');
+    Route::delete('portal/api/activity-notes/{note}', [PortalActivityNoteController::class, 'destroy'])->name('portal.api.activity-notes.destroy');
     Route::get('portal/attendance', [UserPortalSectionController::class, 'attendance'])->name('portal.attendance');
     Route::get('portal/schedules', [UserPortalSectionController::class, 'schedules'])->name('portal.schedules');
     Route::get('portal/check-in', [UserPortalSectionController::class, 'checkIn'])->name('portal.check-in');
@@ -478,6 +482,7 @@ Route::middleware(['auth', 'account.activated', 'account.not_suspended'])->group
     Route::get('portal/company-savings', [UserPortalSectionController::class, 'companySavings'])->name('portal.company-savings');
     Route::get('portal/activity', [UserPortalSectionController::class, 'activity'])->name('portal.activity');
     Route::get('portal/activity/client-visits', [UserPortalSectionController::class, 'clientVisits'])->name('portal.activity.client-visits');
+    Route::get('portal/activity/notes', [UserPortalSectionController::class, 'activityNotes'])->name('portal.activity.notes');
     Route::get('portal/activity/performance', [UserPortalSectionController::class, 'performanceActivity'])->name('portal.activity.performance');
     Route::get('portal/profile', [UserPortalSectionController::class, 'profile'])->name('portal.profile');
     Route::get('portal/announcements', [UserPortalSectionController::class, 'announcements'])->name('portal.announcements');
