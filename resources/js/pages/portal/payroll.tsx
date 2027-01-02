@@ -251,10 +251,10 @@ export default function PortalPayrollPage({ pageTitle }: Props) {
                         <ReceiptText className="size-5" />
                     </span>
                     <div>
-                        <p className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                        <p className="text-xs tracking-wide text-slate-500 uppercase">
                             Akses payroll
                         </p>
-                        <h2 className="mt-1 text-xl font-bold tracking-[-0.04em]">
+                        <h2 className="mt-1 text-xl font-bold tracking-tight">
                             Buka slip gaji
                         </h2>
                     </div>
@@ -328,7 +328,7 @@ export default function PortalPayrollPage({ pageTitle }: Props) {
                 <>
                     <section className="mt-5 rounded-[16px] border border-slate-200 bg-white px-5 py-5 text-slate-900">
                         <div className="text-right">
-                            <h2 className="text-3xl font-bold tracking-[-0.05em]">
+                            <h2 className="text-3xl font-bold tracking-tight">
                                 {formatCurrency(slip.net_salary)}
                             </h2>
                             <p className="mt-1 text-sm text-slate-600">

@@ -182,10 +182,10 @@ export default function PortalSurveysPage({ pageTitle }: Props) {
                         <SquarePen className="size-5" />
                     </span>
                     <div>
-                        <p className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                        <p className="text-xs tracking-wide text-slate-500 uppercase">
                             Survei aktif
                         </p>
-                        <h2 className="mt-1 text-xl font-bold tracking-[-0.04em]">
+                        <h2 className="mt-1 text-xl font-bold tracking-tight">
                             Survei karyawan
                         </h2>
                     </div>
@@ -247,10 +247,10 @@ export default function PortalSurveysPage({ pageTitle }: Props) {
 
             {selectedSurvey ? (
                 <section className="mt-5 rounded-[16px] bg-white px-5 py-5 shadow-[0_16px_42px_rgba(15,23,42,0.07)]">
-                    <p className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                    <p className="text-xs tracking-wide text-slate-500 uppercase">
                         Formulir respons
                     </p>
-                    <h2 className="mt-2 text-xl font-bold tracking-[-0.04em]">
+                    <h2 className="mt-2 text-xl font-bold tracking-tight">
                         {selectedSurvey.title}
                     </h2>
                     {selectedSurvey.description ? (

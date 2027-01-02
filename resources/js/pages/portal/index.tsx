@@ -802,7 +802,7 @@ export default function PortalPage() {
                                                 <dt className="text-xs font-medium text-[var(--portal-color-muted)]">
                                                     Jam masuk
                                                 </dt>
-                                                <dd className="portal-display mt-1 text-3xl font-extrabold tracking-[-0.05em]">
+                                                <dd className="portal-display mt-1 text-3xl font-extrabold tracking-tight">
                                                     {formatTime(
                                                         currentAttendance?.check_in_at ??
                                                             null,
@@ -813,7 +813,7 @@ export default function PortalPage() {
                                                 <dt className="text-xs font-medium text-[var(--portal-color-muted)]">
                                                     Jam pulang
                                                 </dt>
-                                                <dd className="portal-display mt-1 text-3xl font-extrabold tracking-[-0.05em]">
+                                                <dd className="portal-display mt-1 text-3xl font-extrabold tracking-tight">
                                                     {formatTime(
                                                         currentAttendance?.check_out_at ??
                                                             null,
@@ -954,7 +954,7 @@ export default function PortalPage() {
                                 <section aria-labelledby="quick-menu">
                                     <h2
                                         id="quick-menu"
-                                        className="portal-display text-[0.95rem] font-extrabold tracking-[-0.04em]"
+                                        className="portal-display text-[0.95rem] font-extrabold tracking-tight"
                                     >
                                         Quick Menu
                                     </h2>
@@ -1002,7 +1002,7 @@ export default function PortalPage() {
                                 <section aria-labelledby="statistik-karyawan">
                                     <h2
                                         id="statistik-karyawan"
-                                        className="portal-display text-[0.95rem] font-extrabold tracking-[-0.04em]"
+                                        className="portal-display text-[0.95rem] font-extrabold tracking-tight"
                                     >
                                         Statistik
                                     </h2>
@@ -1052,12 +1052,12 @@ export default function PortalPage() {
                                     >
                                         <div className="flex items-end justify-between gap-4">
                                             <div>
-                                                <p className="text-xs font-semibold tracking-[0.16em] text-[var(--portal-color-muted)] uppercase">
+                                                <p className="text-xs font-semibold tracking-wide text-[var(--portal-color-muted)] uppercase">
                                                     Prioritas
                                                 </p>
                                                 <h2
                                                     id="perlu-perhatian"
-                                                    className="portal-display mt-1 text-xl font-extrabold tracking-[-0.04em]"
+                                                    className="portal-display mt-1 text-xl font-extrabold tracking-tight"
                                                 >
                                                     Perlu perhatian
                                                 </h2>
@@ -1096,12 +1096,12 @@ export default function PortalPage() {
                                 <section aria-labelledby="aktivitas-terbaru">
                                     <div className="flex items-center justify-between gap-4">
                                         <div>
-                                            <p className="text-xs font-semibold tracking-[0.16em] text-[var(--portal-color-muted)] uppercase">
+                                            <p className="text-xs font-semibold tracking-wide text-[var(--portal-color-muted)] uppercase">
                                                 Riwayat
                                             </p>
                                             <h2
                                                 id="aktivitas-terbaru"
-                                                className="portal-display mt-1 text-xl font-extrabold tracking-[-0.04em]"
+                                                className="portal-display mt-1 text-xl font-extrabold tracking-tight"
                                             >
                                                 Aktivitas terbaru
                                             </h2>

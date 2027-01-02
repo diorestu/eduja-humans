@@ -108,7 +108,7 @@ export function PortalShell({
                                         />
                                     </a>
                                 </div>
-                                <h1 className="portal-display justify-self-center text-center text-2xl font-extrabold tracking-[-0.04em]">
+                                <h1 className="portal-display justify-self-center text-center text-2xl font-extrabold tracking-tight">
                                     {title}
                                 </h1>
                                 <div className="justify-self-end">

@@ -223,10 +223,10 @@ export default function PortalReimbursementsPage({ pageTitle }: Props) {
             <section className="portal-material rounded-[16px] px-5 py-5">
                 <div className="flex items-start justify-between gap-3">
                     <div>
-                        <p className="text-xs font-bold tracking-[0.18em] text-slate-500 uppercase">
+                        <p className="text-xs font-bold tracking-wide text-slate-500 uppercase">
                             Total pengajuan
                         </p>
-                        <h2 className="mt-2 text-3xl font-black tracking-[-0.05em] text-slate-950">
+                        <h2 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
                             {items.length}
                         </h2>
                         <p className="mt-1 text-sm text-slate-600">
@@ -252,7 +252,7 @@ export default function PortalReimbursementsPage({ pageTitle }: Props) {
             </section>
             <section className="mt-4 space-y-3">
                 <div className="flex items-center justify-between">
-                    <h2 className="text-base font-extrabold tracking-[-0.03em] text-slate-950">
+                    <h2 className="text-base font-extrabold tracking-tight text-slate-950">
                         Riwayat pengajuan
                     </h2>
                     <button
@@ -316,7 +316,7 @@ export default function PortalReimbursementsPage({ pageTitle }: Props) {
                                     {statusLabels[item.status] ?? item.status}
                                 </span>
                             </div>
-                            <p className="mt-3 text-lg font-black tracking-[-0.03em] text-slate-950">
+                            <p className="mt-3 text-lg font-black tracking-tight text-slate-950">
                                 {formatCurrency(item.amount)}
                             </p>
                             {item.rejection_reason ? (

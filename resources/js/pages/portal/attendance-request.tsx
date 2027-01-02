@@ -247,7 +247,7 @@ export default function PortalAttendanceRequestPage({ pageTitle }: Props) {
                         <p className="text-xs font-medium text-[var(--portal-color-muted)]">
                             Koreksi kehadiran
                         </p>
-                        <h2 className="portal-display mt-1 text-xl font-extrabold tracking-[-0.04em] text-[var(--portal-color-ink)]">
+                        <h2 className="portal-display mt-1 text-xl font-extrabold tracking-tight text-[var(--portal-color-ink)]">
                             Lupa Absen
                         </h2>
                     </div>
@@ -299,7 +299,7 @@ export default function PortalAttendanceRequestPage({ pageTitle }: Props) {
                                     <Dialog.Title
                                         id="attendance-request-title"
                                         tabIndex={-1}
-                                        className="portal-display text-xl font-extrabold tracking-[-0.04em] outline-none"
+                                        className="portal-display text-xl font-extrabold tracking-tight outline-none"
                                     >
                                         Lupa Absen
                                     </Dialog.Title>
@@ -471,7 +471,7 @@ export default function PortalAttendanceRequestPage({ pageTitle }: Props) {
 
             <section className="portal-workflow-surface mt-5 rounded-[var(--portal-radius-surface)] border p-5">
                 <div className="flex items-center justify-between gap-3">
-                    <h2 className="portal-display inline-flex items-center gap-2 text-lg font-extrabold tracking-[-0.04em]">
+                    <h2 className="portal-display inline-flex items-center gap-2 text-lg font-extrabold tracking-tight">
                         <History
                             className="size-5 text-[var(--portal-color-muted)]"
                             aria-hidden="true"

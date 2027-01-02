@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Hris\ActivityNoteController;
 use App\Http\Controllers\Hris\AttendanceController;
 use App\Http\Controllers\Hris\ApprovalSettingController;
 use App\Http\Controllers\Hris\AttendanceCorrectionApprovalController;
@@ -186,6 +187,8 @@ Route::middleware(['auth', 'account.activated', 'account.not_suspended', 'admin.
     Route::middleware('module.access:attendances')->group(function () {
         Route::get('attendances', [AttendanceController::class, 'index'])->name('attendances.index');
         Route::get('client-visits', [ClientVisitController::class, 'index'])->name('client-visits.index');
+        Route::get('activity-notes', [ActivityNoteController::class, 'index'])->name('activity-notes.index');
+        Route::get('activity-notes/export-pdf', [ActivityNoteController::class, 'exportPdf'])->name('activity-notes.export-pdf');
         Route::get('attendances/export', [AttendanceController::class, 'export'])->name('attendances.export');
         Route::get('attendances/employees/{employee}/monthly', [AttendanceController::class, 'showMonthly'])->name('attendances.monthly.show');
         Route::post('attendances/sync-missing-checkouts', [AttendanceController::class, 'syncMissingCheckouts'])->name('attendances.sync-missing-checkouts');

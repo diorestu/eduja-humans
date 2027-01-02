@@ -253,10 +253,10 @@ export default function PortalClientVisitsPage({ pageTitle }: Props) {
                 <section className="rounded-[16px] border border-slate-200 bg-white p-5">
                     <div className="flex items-start justify-between gap-3">
                         <div>
-                            <p className="text-xs font-semibold tracking-[0.18em] text-slate-500 uppercase">
+                            <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
                                 Kunjungan Client
                             </p>
-                            <h2 className="mt-1 text-xl font-extrabold tracking-[-0.04em] text-slate-950">
+                            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-950">
                                 Catat aktivitas lapangan
                             </h2>
                         </div>

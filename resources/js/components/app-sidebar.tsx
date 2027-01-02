@@ -155,6 +155,11 @@ function buildNavGroups(
                       href: '/hris/client-visits',
                       icon: MapPinned,
                   },
+                  {
+                      title: 'Catatan Aktivitas',
+                      href: '/hris/activity-notes',
+                      icon: ClipboardList,
+                  },
               ]
             : []),
         ...(can('leaves')

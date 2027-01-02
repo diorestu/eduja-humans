@@ -179,10 +179,10 @@ export default function PortalKasbonsPage({ pageTitle }: Props) {
             <section className="rounded-[16px] border border-slate-200 bg-white px-5 py-5">
                 <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
-                        <p className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                        <p className="text-xs tracking-wide text-slate-500 uppercase">
                             Limit maksimum
                         </p>
-                        <h2 className="mt-2 text-3xl font-black tracking-[-0.05em] text-slate-950">
+                        <h2 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
                             {formatCurrency(kasbon?.limit?.max_amount ?? 0)}
                         </h2>
                     </div>
@@ -231,10 +231,10 @@ export default function PortalKasbonsPage({ pageTitle }: Props) {
             <section className="mt-5 rounded-[16px] border border-slate-200 bg-white px-5 py-5">
                 <div className="flex items-center justify-between gap-3">
                     <div>
-                        <p className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                        <p className="text-xs tracking-wide text-slate-500 uppercase">
                             Periode {kasbon?.period ?? period}
                         </p>
-                        <h2 className="mt-2 text-xl font-black tracking-[-0.04em] text-slate-950">
+                        <h2 className="mt-2 text-xl font-black tracking-tight text-slate-950">
                             Riwayat kasbon
                         </h2>
                     </div>
@@ -284,10 +284,10 @@ export default function PortalKasbonsPage({ pageTitle }: Props) {
                         <div className="mx-auto h-1.5 w-12 rounded-full bg-slate-200" />
                         <div className="mt-5 flex items-start justify-between gap-3">
                             <div>
-                                <p className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                                <p className="text-xs tracking-wide text-slate-500 uppercase">
                                     Request kasbon
                                 </p>
-                                <h2 className="mt-1 text-xl font-black tracking-[-0.04em]">
+                                <h2 className="mt-1 text-xl font-black tracking-tight">
                                     Pengajuan baru
                                 </h2>
                             </div>

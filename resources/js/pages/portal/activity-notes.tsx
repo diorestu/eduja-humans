@@ -190,33 +190,28 @@ export default function PortalActivityNotesPage({ pageTitle }: Props) {
             <div className="min-w-0 space-y-5">
                 {/* Input Form */}
                 <section
-                    aria-labelledby="activity-note-form-title"
+                    aria-label="Form catatan aktivitas"
                     className="rounded-[var(--portal-radius-surface)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] p-4.5 shadow-[var(--portal-shadow-raised)]"
                 >
-                    <div className="flex flex-wrap items-center justify-between gap-2.5">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--portal-color-accent-soft)] text-[var(--portal-color-accent-strong)]">
-                                <Plus className="size-4.5" aria-hidden="true" />
-                            </span>
-                            <h2
-                                id="activity-note-form-title"
-                                className="truncate text-sm font-bold text-[var(--portal-color-ink)]"
+                    <form onSubmit={handleSubmit} className="space-y-3">
+                        <div className="min-w-0">
+                            <label
+                                htmlFor="activity_date"
+                                className="mb-1 block text-xs font-semibold text-[var(--portal-color-ink-soft)]"
                             >
-                                Tambah Catatan Aktivitas
-                            </h2>
+                                Tanggal Aktivitas
+                            </label>
+                            <input
+                                id="activity_date"
+                                type="date"
+                                aria-label="Tanggal aktivitas"
+                                value={selectedDate}
+                                onChange={(event) =>
+                                    setSelectedDate(event.target.value)
+                                }
+                                className="portal-focus-ring box-border block min-h-11 w-full min-w-0 max-w-full rounded-xl border border-[var(--portal-color-rule)] bg-[var(--portal-color-paper)] px-3 py-2 text-sm text-[var(--portal-color-ink)]"
+                            />
                         </div>
-                        <input
-                            type="date"
-                            aria-label="Tanggal aktivitas"
-                            value={selectedDate}
-                            onChange={(event) =>
-                                setSelectedDate(event.target.value)
-                            }
-                            className="portal-focus-ring min-w-0 max-w-full rounded-lg border border-[var(--portal-color-rule)] bg-[var(--portal-color-paper)] px-2.5 py-1.5 text-xs font-medium text-[var(--portal-color-ink)]"
-                        />
-                    </div>
-
-                    <form onSubmit={handleSubmit} className="mt-4 space-y-3">
                         <div>
                             <label
                                 htmlFor="activity_title"

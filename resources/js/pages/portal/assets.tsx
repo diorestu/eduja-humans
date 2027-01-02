@@ -90,10 +90,10 @@ export default function PortalAssetsPage({ pageTitle }: Props) {
                         <BriefcaseBusiness className="size-5" />
                     </span>
                     <div>
-                        <p className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                        <p className="text-xs tracking-wide text-slate-500 uppercase">
                             Aset karyawan
                         </p>
-                        <h2 className="mt-1 text-xl font-bold tracking-[-0.04em]">
+                        <h2 className="mt-1 text-xl font-bold tracking-tight">
                             Riwayat aset
                         </h2>
                     </div>

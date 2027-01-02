@@ -670,7 +670,7 @@ export default function PortalProfilePage({ pageTitle }: Props) {
                             ) : null}
                         </span>
                         <div className="min-w-0">
-                            <p className="text-xs font-semibold tracking-[0.16em] text-[var(--portal-color-paper)] uppercase">
+                            <p className="text-xs font-semibold tracking-wide text-[var(--portal-color-paper)] uppercase">
                                 Profil karyawan
                             </p>
                             <h2 className="mt-1 truncate text-lg font-bold text-[var(--portal-color-paper)]">

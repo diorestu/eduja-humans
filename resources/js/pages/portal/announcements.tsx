@@ -81,10 +81,10 @@ export default function PortalAnnouncementsPage({ pageTitle }: Props) {
                         <BellRing className="size-5" />
                     </span>
                     <div>
-                        <p className="text-xs tracking-[0.22em] text-slate-500 uppercase">
+                        <p className="text-xs tracking-wide text-slate-500 uppercase">
                             Company updates
                         </p>
-                        <h2 className="mt-1 text-xl font-bold tracking-[-0.04em]">
+                        <h2 className="mt-1 text-xl font-bold tracking-tight">
                             Semua pengumuman
                         </h2>
                     </div>

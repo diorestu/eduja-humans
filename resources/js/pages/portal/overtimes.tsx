@@ -223,7 +223,7 @@ export default function PortalOvertimesPage({ pageTitle }: Props) {
                             <p className="text-xs font-medium text-[var(--portal-color-muted)]">
                                 Pengajuan baru
                             </p>
-                            <h2 className="portal-display mt-1 text-xl font-extrabold tracking-[-0.04em]">
+                            <h2 className="portal-display mt-1 text-xl font-extrabold tracking-tight">
                                 Ajukan lembur
                             </h2>
                         </div>
@@ -438,7 +438,7 @@ export default function PortalOvertimesPage({ pageTitle }: Props) {
                         <p className="text-xs font-medium text-[var(--portal-color-muted)]">
                             Daftar pengajuan
                         </p>
-                        <h2 className="portal-display mt-1 text-lg font-extrabold tracking-[-0.04em]">
+                        <h2 className="portal-display mt-1 text-lg font-extrabold tracking-tight">
                             Riwayat lembur
                         </h2>
                     </div>

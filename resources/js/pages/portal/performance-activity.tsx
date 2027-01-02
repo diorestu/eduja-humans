@@ -290,10 +290,10 @@ export default function PortalPerformanceActivityPage({ pageTitle }: Props) {
                 <section className="rounded-[16px] border border-slate-200 bg-white p-5">
                     <div className="flex items-center justify-between gap-3">
                         <div>
-                            <p className="text-xs font-semibold tracking-[0.18em] text-slate-500 uppercase">
+                            <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
                                 Performance
                             </p>
-                            <h2 className="mt-1 text-xl font-extrabold tracking-[-0.04em] text-slate-950">
+                            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-950">
                                 Update progres kerja
                             </h2>
                         </div>
@@ -683,7 +683,7 @@ function ScoreBox({
             >
                 {label}
             </p>
-            <p className="mt-2 text-2xl font-black tracking-[-0.04em]">
+            <p className="mt-2 text-2xl font-black tracking-tight">
                 {scoreLabel(value)}
             </p>
         </div>
@@ -699,7 +699,7 @@ function SectionTitle({
 }) {
     return (
         <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-extrabold tracking-[-0.04em] text-slate-950">
+            <h2 className="text-lg font-extrabold tracking-tight text-slate-950">
                 {title}
             </h2>
             <span className="portal-primary-soft inline-flex size-10 items-center justify-center rounded-lg">
