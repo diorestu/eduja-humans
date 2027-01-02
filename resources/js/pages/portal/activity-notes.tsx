@@ -193,14 +193,14 @@ export default function PortalActivityNotesPage({ pageTitle }: Props) {
                     aria-labelledby="activity-note-form-title"
                     className="rounded-[var(--portal-radius-surface)] border border-[var(--portal-color-rule)] bg-[var(--portal-color-surface)] p-4.5 shadow-[var(--portal-shadow-raised)]"
                 >
-                    <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
                             <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--portal-color-accent-soft)] text-[var(--portal-color-accent-strong)]">
                                 <Plus className="size-4.5" aria-hidden="true" />
                             </span>
                             <h2
                                 id="activity-note-form-title"
-                                className="text-sm font-bold text-[var(--portal-color-ink)]"
+                                className="truncate text-sm font-bold text-[var(--portal-color-ink)]"
                             >
                                 Tambah Catatan Aktivitas
                             </h2>
@@ -212,7 +212,7 @@ export default function PortalActivityNotesPage({ pageTitle }: Props) {
                             onChange={(event) =>
                                 setSelectedDate(event.target.value)
                             }
-                            className="portal-focus-ring rounded-lg border border-[var(--portal-color-rule)] bg-[var(--portal-color-paper)] px-2.5 py-1.5 text-xs font-medium text-[var(--portal-color-ink)]"
+                            className="portal-focus-ring min-w-0 max-w-full rounded-lg border border-[var(--portal-color-rule)] bg-[var(--portal-color-paper)] px-2.5 py-1.5 text-xs font-medium text-[var(--portal-color-ink)]"
                         />
                     </div>
 
@@ -237,8 +237,8 @@ export default function PortalActivityNotesPage({ pageTitle }: Props) {
                             />
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3">
-                            <div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="min-w-0">
                                 <label
                                     htmlFor="activity_start_time"
                                     className="mb-1 block text-xs font-semibold text-[var(--portal-color-ink-soft)]"
@@ -252,10 +252,10 @@ export default function PortalActivityNotesPage({ pageTitle }: Props) {
                                     onChange={(event) =>
                                         setStartTime(event.target.value)
                                     }
-                                    className="portal-focus-ring w-full rounded-xl border border-[var(--portal-color-rule)] bg-[var(--portal-color-paper)] px-3 py-2 text-sm text-[var(--portal-color-ink)]"
+                                    className="portal-focus-ring box-border block min-h-11 w-full min-w-0 max-w-full rounded-xl border border-[var(--portal-color-rule)] bg-[var(--portal-color-paper)] px-3 py-2 text-sm text-[var(--portal-color-ink)]"
                                 />
                             </div>
-                            <div>
+                            <div className="min-w-0">
                                 <label
                                     htmlFor="activity_end_time"
                                     className="mb-1 block text-xs font-semibold text-[var(--portal-color-ink-soft)]"
@@ -269,7 +269,7 @@ export default function PortalActivityNotesPage({ pageTitle }: Props) {
                                     onChange={(event) =>
                                         setEndTime(event.target.value)
                                     }
-                                    className="portal-focus-ring w-full rounded-xl border border-[var(--portal-color-rule)] bg-[var(--portal-color-paper)] px-3 py-2 text-sm text-[var(--portal-color-ink)]"
+                                    className="portal-focus-ring box-border block min-h-11 w-full min-w-0 max-w-full rounded-xl border border-[var(--portal-color-rule)] bg-[var(--portal-color-paper)] px-3 py-2 text-sm text-[var(--portal-color-ink)]"
                                 />
                             </div>
                         </div>
